@@ -1,6 +1,6 @@
 # Root launcher design (phase 3)
 
-Status: **draft, for review** (2026-12-11). It builds on the manager design (`DESIGN.md`, phase 2)
+Status: **accepted** (2026-12-11). All recommendations in §0 (with the pointer file named `state/launch.ptr`) and the smaller choices were accepted. It builds on the manager design (`DESIGN.md`, phase 2)
 and on §10 of the [architecture](https://xfileconverter.github.io/xfc-docs/architecture/). The
 roadmap's phase 3 is: root discovery, instance tracking, restart (exit code 75), activation at
 start, and self-update via re-exec.
