@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from typing import Any
 
 from xfc_core.errors import VersionError
 from xfc_core.versions import SpecifierSet, Version
@@ -63,9 +64,10 @@ class Change:
 class Plan:
     changes: list[Change] = field(default_factory=list)  # requirements before dependants
     held_back: dict[str, str] = field(default_factory=dict)  # id -> why it isn't newer
+    runtime: list[Any] = field(default_factory=list)  # runtime.RuntimeChange: uv, python, stub
 
     def __bool__(self) -> bool:
-        return bool(self.changes)
+        return bool(self.changes or self.runtime)
 
     def get(self, module_id: str) -> Change | None:
         return next((c for c in self.changes if c.id == module_id), None)

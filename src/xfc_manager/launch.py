@@ -211,7 +211,12 @@ class Launcher:
             return False
         moved = bool(state.last_root) and state.last_root != str(self.root.path)
         staged = [mid for mid, m in state.modules.items() if m.staged]
+        staged += [f"runtime.{c}" for c in state.runtime_staged]
         migrate = not self.root.launch_file.exists()
+        if os.name == "nt":
+            from .runtime import remove_old_files
+
+            remove_old_files(self.root)  # stubs and uv replaced while they ran
         if not (moved or staged or migrate):
             return False
         before = self._pointer()
@@ -417,7 +422,10 @@ def launcher_command(root: Root, entry_id: str, args: list[str]) -> int:
     if command == "status":
         state = InstalledState.load(root)
         print(f"root:    {root.path}")
-        print(f"runtime: python {state.runtime or '(none: the system Python)'}")
+        print(f"runtime: python {state.runtime or '(none: the system Python)'}", end="")
+        print(f", uv {state.uv or '?'}" + (f", launcher {state.stub}" if state.stub else ""))
+        for component, version in sorted(state.runtime_staged.items()):
+            print(f"staged:  runtime.{component} {version}")
         for mid in sorted(state.modules):
             m = state.modules[mid]
             line = f"{mid:<24} {m.active.version if m.active else '-'}"

@@ -156,6 +156,7 @@ class FakeRegistry:
     name: str = "official"
     entries: dict[str, dict[str, Any]] = field(default_factory=dict)
     published: list[Published] = field(default_factory=list)
+    runtime: dict[str, Any] | None = None  # the index's "runtime" section
 
     @property
     def index_url(self) -> str:
@@ -241,6 +242,8 @@ class FakeRegistry:
             "formats": {},
             "conversions": conversions,
         }
+        if self.runtime is not None:
+            index["runtime"] = self.runtime
         self.server.add(f"/{self.name}/index.json", index)
 
 

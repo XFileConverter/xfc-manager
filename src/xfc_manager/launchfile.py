@@ -8,6 +8,10 @@ and manager, is in the pointer file::
     runtime/python-3.13.18/bin/python3
     modules/xfc/core/0.3.0/src
     modules/xfc/manager/0.2.0/src
+    entry xfc-cli entry.cli
+
+The ``entry <launcher> <entry id>`` lines tell the native stub (``xfc-cli.exe``), which only
+knows its own file name, which entry point to start. The scripts read only the first four lines.
 
 Paths inside the root are relative to it; paths outside it (the system Python of a dev root, a
 linked checkout) are absolute. ``InstalledState.save()`` rewrites the file whenever the
@@ -67,12 +71,44 @@ def pointer_paths(root: Root, state: InstalledState) -> tuple[Path, Path, Path] 
 
 def _stored(root: Root, path: Path) -> str:
     """Relative to the root when inside it (so the root can move), else absolute."""
-    path = Path(os.path.abspath(path))
-    return root.relative(path) if path.is_relative_to(root.path) else str(path)
+    path = Path(os.path.abspath(path))  # not resolved: a symlinked interpreter stays as named
+    if path.is_relative_to(root.path):
+        return Path(os.path.relpath(path, root.path)).as_posix()
+    return str(path)
 
 
-def pointer_text(root: Root, paths: tuple[Path, Path, Path]) -> str:
-    return os.linesep.join([HEADER, *(_stored(root, p) for p in paths)]) + os.linesep
+def entry_launchers(root: Root, state: InstalledState) -> list[tuple[str, str, bool]]:
+    """(launcher name, entry id, windowed) of every active entry point."""
+    from xfc_core.errors import XfcError
+    from xfc_core.manifest import load_manifest
+
+    out = []
+    for mid in sorted(state.modules):
+        rec = state.modules[mid].active
+        if rec is None or not mid.startswith("entry."):
+            continue
+        d = (
+            root.resolve(rec.path)
+            if rec.is_link and rec.path
+            else root.module_dir(mid, rec.version)
+        )
+        try:
+            manifest = load_manifest(d)
+        except XfcError:
+            continue
+        if manifest.entrypoint is not None:
+            out.append((manifest.entrypoint.launcher, mid, bool(manifest.entrypoint.windowed)))
+    return out
+
+
+def pointer_text(
+    root: Root,
+    paths: tuple[Path, Path, Path],
+    entries: list[tuple[str, str, bool]] | None = None,
+) -> str:
+    lines = [HEADER, *(_stored(root, p) for p in paths)]
+    lines += [f"entry {name} {mid}" for name, mid, _ in entries or []]
+    return os.linesep.join(lines) + os.linesep
 
 
 def write_pointer(root: Root, state: InstalledState) -> bool:
@@ -80,7 +116,7 @@ def write_pointer(root: Root, state: InstalledState) -> bool:
     paths = pointer_paths(root, state)
     if paths is None:
         return False
-    text = pointer_text(root, paths)
+    text = pointer_text(root, paths, entry_launchers(root, state))
     try:
         if root.launch_file.read_text(encoding="utf-8") == text:
             return False
@@ -218,14 +254,40 @@ def write_launchers(root: Root, state: InstalledState | None = None) -> list[Pat
         except OSError:
             old = None
         new = cmd_text(manifest.id).encode("utf-8")
-        if old is not None and _cmd_body(old) == _cmd_body(new):
-            continue  # the same launcher, perhaps padded when it was migrated
-        if old is not None and _cmd_body(old) is None:
-            # an older launcher (phase 2), maybe running right now: see cmd_text()
-            new = cmd_text(manifest.id, resume_offset(old)).encode("utf-8")
-        if _replace(cmd, new):
-            written.append(cmd)
+        # unchanged, perhaps padded when it was migrated: leave it alone
+        if old is None or _cmd_body(old) != _cmd_body(new):
+            if old is not None and _cmd_body(old) is None:
+                # an older launcher (phase 2), maybe running right now: see cmd_text()
+                new = cmd_text(manifest.id, resume_offset(old)).encode("utf-8")
+            if _replace(cmd, new):
+                written.append(cmd)
+        exe = _write_stub(root, name, bool(manifest.entrypoint.windowed))
+        if exe is not None:
+            written.append(exe)
     return written
+
+
+def _write_stub(root: Root, name: str, windowed: bool) -> Path | None:
+    """Windows: copy the stub template to ``<launcher>.exe`` if it differs (P6). A running
+    ``.exe`` can't be overwritten but can be renamed: it becomes ``<launcher>.exe.old``."""
+    from . import runtime
+
+    if not runtime.WINDOWS:
+        return None
+    template = runtime.stub_template(root, windowed)
+    if template is None:
+        return None
+    dest = root.path / f"{name}.exe"
+    data = template.read_bytes()
+    try:
+        if dest.read_bytes() == data:
+            return None
+    except OSError:
+        pass
+    tmp = root.path / f".{name}.exe.{os.getpid()}.tmp"
+    tmp.write_bytes(data)
+    runtime._swap(tmp, dest)
+    return dest
 
 
 def _cmd_body(data: bytes) -> bytes | None:

@@ -89,6 +89,9 @@ class InstalledState:
     modules: dict[str, ModuleState] = field(default_factory=dict)
     runtime: str | None = None  # Python version of runtime/python-<version>/
     last_root: str | None = None  # the root's path when the file was last written
+    uv: str | None = None  # version of runtime/uv (None: not recorded yet)
+    stub: str | None = None  # version of runtime/xfc-launcher.exe (Windows)
+    runtime_staged: dict[str, str] = field(default_factory=dict)  # "uv"/"python"/"stub" -> version
 
     @classmethod
     def load(cls, root: Root) -> InstalledState:
@@ -100,7 +103,8 @@ class InstalledState:
             raise StateError(f"can't read {root.installed_file}: {e}") from None
         if not isinstance(data, dict) or data.get("schema") != INSTALLED_SCHEMA:
             raise StateError(f"{root.installed_file}: unsupported schema")
-        runtime = (data.get("runtime") or {}).get("python")
+        rt = data.get("runtime") or {}
+        runtime = rt.get("python")
         try:
             mods = {
                 mid: ModuleState.from_json(mid, entry)
@@ -108,13 +112,27 @@ class InstalledState:
             }
         except (TypeError, AttributeError) as e:
             raise StateError(f"{root.installed_file}: {e}") from None
-        return cls(mods, runtime, data.get("root"))
+        staged = rt.get("staged") or {}
+        return cls(
+            mods,
+            runtime,
+            data.get("root"),
+            rt.get("uv"),
+            rt.get("stub"),
+            {str(k): str(v) for k, v in staged.items()} if isinstance(staged, dict) else {},
+        )
 
     def save(self, root: Root) -> None:
         self.last_root = str(root.path)
         data: dict[str, Any] = {"schema": INSTALLED_SCHEMA, "root": self.last_root}
-        if self.runtime:
-            data["runtime"] = {"python": self.runtime}
+        rt: dict[str, Any] = {}
+        for key, value in (("python", self.runtime), ("uv", self.uv), ("stub", self.stub)):
+            if value:
+                rt[key] = value
+        if self.runtime_staged:
+            rt["staged"] = dict(self.runtime_staged)
+        if rt:
+            data["runtime"] = rt
         data["modules"] = {
             mid: self.modules[mid].to_json()
             for mid in sorted(self.modules)

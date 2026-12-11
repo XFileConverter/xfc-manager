@@ -113,6 +113,7 @@ class RemoteCatalog:
     conversions: list[dict[str, Any]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     stale: list[str] = field(default_factory=list)  # sources served from the offline cache
+    runtime: dict[str, Any] | None = None  # the official registry's runtime components
 
     def get(self, module_id: str) -> ModuleEntry | None:
         return self.modules.get(module_id)
@@ -197,6 +198,8 @@ def _load_registry(
             )
             continue
         cat.modules[module_id] = entry
+    if reg.name == OFFICIAL and isinstance(data.get("runtime"), dict):
+        cat.runtime = data["runtime"]
     for fid, f in (data.get("formats") or {}).items():
         cat.formats.setdefault(fid, f)
     cat.conversions += [c for c in data.get("conversions") or [] if isinstance(c, dict)]

@@ -201,7 +201,8 @@ def env(server: Server, root: Root) -> LaunchEnv:
 def test_pointer_and_fixed_launchers(env: LaunchEnv) -> None:
     lines = env.root.launch_file.read_text(encoding="utf-8").splitlines()
     assert lines[0] == launchfile.HEADER
-    assert lines[2:] == ["modules/xfc/core/0.3.0/src", "modules/xfc/manager/0.2.0/src"]
+    assert lines[2:4] == ["modules/xfc/core/0.3.0/src", "modules/xfc/manager/0.2.0/src"]
+    assert lines[4:] == ["entry xfc-demo entry.demo"]  # for the Windows stub (P5)
     assert Path(lines[1]).exists()  # no runtime in a test root: the base interpreter
     sh = (env.root.path / "xfc-demo").read_text()
     cmd = (env.root.path / "xfc-demo.cmd").read_bytes()

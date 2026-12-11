@@ -30,8 +30,8 @@ from xfc_core.root import Root
 from xfc_core.state import ModuleRecord, Snapshot
 from xfc_core.versions import SpecifierSet, Version
 
-from . import envs, fetch
-from .errors import BusyError, ManagerError, NetworkError, ResolveError
+from . import envs, fetch, runtime
+from .errors import BusyError, EnvError, ManagerError, NetworkError, ResolveError
 from .http import Http
 from .index import GITHUB_API, ModuleEntry, RemoteCatalog, load_catalog
 from .resolver import Change, Context, Installed, Plan, Resolver
@@ -137,6 +137,7 @@ class Manager:
         self.platform = platform or current_platform()
         self._uv = uv
         self.lock = ManagerLock(root, timeout=lock_timeout)
+        self.target = runtime.target_triple()
         self._catalog: RemoteCatalog | None = None
 
     def _load_config(self) -> dict[str, Any]:
@@ -243,14 +244,52 @@ class Manager:
         )
 
     def plan_update(self, ids: Iterable[str] | None = None) -> Plan:
+        """Updates of modules and of the runtime components (``runtime.uv``,
+        ``runtime.python``, ``runtime.stub``); ``ids`` limits it to those."""
         state = self.state()
         installed = self._installed(state)
-        targets = list(ids) if ids else [m for m in installed if not installed[m].linked]
-        return Resolver(self.catalog(), installed, self._context(state)).resolve(update=targets)
+        ids = list(ids) if ids else None
+        rt_ids = [i for i in ids if i in runtime.RUNTIME_IDS] if ids else None
+        mod_ids = [i for i in ids if i not in runtime.RUNTIME_IDS] if ids else None
+        if ids and not mod_ids:
+            plan = Plan()
+        else:
+            targets = mod_ids or [m for m in installed if not installed[m].linked]
+            plan = Resolver(self.catalog(), installed, self._context(state)).resolve(update=targets)
+        if ids is None or rt_ids:
+            plan.runtime = self.plan_runtime(rt_ids, state)
+        return plan
+
+    def plan_runtime(
+        self, ids: list[str] | None = None, state: InstalledState | None = None
+    ) -> list[runtime.RuntimeChange]:
+        """Updates of uv, the Python runtime and the launcher stub that the official
+        registry's ``runtime.toml`` asks for."""
+        try:
+            uv = self.uv
+        except EnvError:
+            uv = None
+        return runtime.plan(
+            self.root, state or self.state(), self.catalog().runtime, uv, ids, self.target
+        )
 
     def check_updates(self, ids: Iterable[str] | None = None) -> list[Update]:
         """Available updates (uses the cached index when the server says nothing changed)."""
-        return [self._update(c) for c in self.plan_update(ids).changes]
+        plan = self.plan_update(ids)
+        out = [self._update(c) for c in plan.changes]
+        for rc in plan.runtime:
+            out.append(
+                Update(
+                    rc.id,
+                    Version.parse(rc.current) if rc.current else None,
+                    Version.parse(rc.version),
+                    "registry:official",
+                    rc.url,
+                    rc.id in runtime.LIVE,
+                    "runtime",
+                )
+            )
+        return out
 
     def _update(self, c: Change) -> Update:
         kind = c.release.manifest().kind
@@ -295,7 +334,26 @@ class Manager:
                     m.requested = False
                 state.save(self.root)
                 result.staged.append(change.release.ref)
+            for rc in plan.runtime:
+                component = rc.id.split(".", 1)[1]
+                if progress:
+                    progress(rc.id, "download", None)
+                try:
+                    result.warnings += runtime.stage(self.root, self.http, self._uv_or_none(), rc)
+                except (XfcError, OSError) as e:
+                    log.error("staging %s failed: %s", rc.ref, e)
+                    result.failed[rc.id] = str(e)
+                    continue
+                state.runtime_staged[component] = rc.version
+                state.save(self.root)
+                result.staged.append(rc.ref)
         return result
+
+    def _uv_or_none(self) -> envs.Uv | None:
+        try:
+            return self.uv
+        except EnvError:
+            return None
 
     def _stage_one(
         self,
@@ -453,6 +511,7 @@ class Manager:
                         todo.remove(mid)
                         result.deferred[mid] = problem
                         changed = True
+            rt_done = self._activate_runtime(state, ids, live_ok, others, result)
             for mid in todo:
                 m = state.modules[mid]
                 assert m.staged is not None
@@ -462,10 +521,36 @@ class Manager:
                 m.active, m.staged = m.staged, None
                 m.active.activated_at = now()
                 result.activated.append(f"{mid}@{m.active.version}")
-            if todo:
+            if todo or rt_done:
                 state.save(self.root)
                 self._after_activation(state, todo)
         return result
+
+    def _activate_runtime(
+        self,
+        state: InstalledState,
+        ids: set[str] | None,
+        live_ok: bool,
+        others: list[Any],
+        result: ActivateResult,
+    ) -> bool:
+        done = False
+        for component in list(state.runtime_staged):
+            rid = f"runtime.{component}"
+            if ids is not None and rid not in ids:
+                continue
+            if others and (not live_ok or rid not in runtime.LIVE):
+                result.deferred[rid] = f"{len(others)} other XFileConverter instance(s) running"
+                continue
+            try:
+                version = runtime.activate(self.root, state, component)
+            except (XfcError, OSError) as e:
+                log.error("activating %s failed: %s", rid, e)
+                result.deferred[rid] = str(e)
+                continue
+            result.activated.append(f"{rid}@{version}")
+            done = True
+        return done
 
     def _kind(self, mid: str, rec: VersionRecord | None) -> str:
         if rec is None:
@@ -723,6 +808,17 @@ class Manager:
                     if d.is_dir() and envs.project_dependencies(d) and not (d / ".venv").exists():
                         self.uv.build_venv(d, self.root.runtime_python())
                         actions.append(f"rebuilt the environment of {mid}@{m.active.version}")
+            for component, version in list(state.runtime_staged.items()):
+                files = (
+                    [self.root.runtime_dir_for(version)]
+                    if component == "python"
+                    else [runtime.staged_file(self.root, "uv", version)]
+                    if component == "uv"
+                    else [runtime.staged_file(self.root, runtime.STUB_NAMES[0], version)]
+                )
+                if not all(f.exists() for f in files):
+                    del state.runtime_staged[component]
+                    actions.append(f"dropped the unfinished staged runtime.{component}@{version}")
             for d in self._version_dirs():
                 if fetch.is_incomplete(d) and not self._referenced(d, state):
                     shutil.rmtree(d, ignore_errors=True)
@@ -734,6 +830,36 @@ class Manager:
             elif actions:
                 state.save(self.root)
         return actions
+
+    def _gc_runtime(self, state: InstalledState) -> list[str]:
+        """Python runtimes nothing uses, staged runtime files nothing refers to, ``*.old``."""
+        removed = []
+        if not self.root.runtime_dir.is_dir():
+            return removed
+        live = live_instances(self.root)
+        unknown = any(i.python is None for i in live)  # an older core: keep every runtime
+        keep = {state.runtime, state.runtime_staged.get("python")}
+        for d in self.root.runtime_dir.glob("python-*"):
+            if not d.is_dir() or d.name.removeprefix("python-") in keep or unknown:
+                continue
+            if any(i.uses_path(d.resolve()) for i in live):
+                continue
+            try:
+                shutil.rmtree(d)
+                removed.append(self.root.relative(d))
+            except OSError as e:
+                log.info("gc: can't remove %s yet: %s", d, e)
+        staged = {
+            runtime.staged_file(self.root, name, v).name
+            for comp, v in state.runtime_staged.items()
+            for name in (("uv",) if comp == "uv" else runtime.STUB_NAMES)
+        }
+        for f in self.root.runtime_dir.glob("*.staged"):
+            if f.name not in staged:
+                f.unlink(missing_ok=True)
+                removed.append(self.root.relative(f))
+        removed += runtime.remove_old_files(self.root)
+        return removed
 
     def _version_dirs(self) -> list[Path]:
         if not self.root.modules_dir.is_dir():
@@ -777,6 +903,7 @@ class Manager:
                     if f.name.removesuffix(".zip").removesuffix(".part") not in keep:
                         f.unlink(missing_ok=True)
                         removed.append(self.root.relative(f))
+            removed += self._gc_runtime(state)
             if self.root.modules_dir.is_dir():  # empty <kind>/<name>/ and <kind>/ dirs
                 for pattern in ("*/*", "*"):
                     for d in self.root.modules_dir.glob(pattern):
@@ -795,6 +922,9 @@ def describe_plan(plan: Plan) -> list[str]:
     for c in plan.changes:
         cur = f"{c.current} → " if c.current else ""
         lines.append(f"{c.id}: {cur}{c.version} ({c.reason})")
+    for rc in plan.runtime:
+        cur = f"{rc.current} → " if rc.current else ""
+        lines.append(f"{rc.id}: {cur}{rc.version} (runtime)")
     for mid, why in plan.held_back.items():
         lines.append(f"{mid}: held back ({why})")
     return lines

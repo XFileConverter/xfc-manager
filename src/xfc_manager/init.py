@@ -8,7 +8,7 @@ from pathlib import Path
 from xfc_core import config as core_config
 from xfc_core.root import Root
 
-from . import envs
+from . import envs, runtime
 from .errors import ManagerError
 from .launch import write_launchers
 from .manager import ActivateResult, Manager, StageProgress, StageResult, current_platform
@@ -59,6 +59,17 @@ def init_root(
                 specs.append(entry.id)
     specs += modules or []
     plan, staged, activated = manager.install(dict.fromkeys(specs))
+    # uv (and, on Windows, the launcher stub) as the registry's runtime.toml names them; the
+    # Python runtime was just installed, so it is already the newest patch
+    rt = Plan(runtime=manager.plan_runtime([runtime.UV_ID, runtime.STUB_ID]))
+    if rt:
+        rt_staged = manager.stage(rt, progress)
+        staged.warnings += rt_staged.warnings
+        staged.failed.update(rt_staged.failed)
+        rt_ids = [r.split("@")[0] for r in rt_staged.staged]
+        rt_activated = manager.activate(rt_ids, live_ok=True)
+        activated.activated += rt_activated.activated
+        plan.runtime = rt.runtime
     if staged.failed:
         failed = "; ".join(f"{k}: {v}" for k, v in staged.failed.items())
         raise ManagerError(f"some modules could not be installed: {failed}")
