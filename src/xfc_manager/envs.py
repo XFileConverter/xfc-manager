@@ -140,7 +140,7 @@ class Uv:
         has no Python dependencies (no venv is needed)."""
         deps = project_dependencies(module_dir)
         lock = module_dir / "pylock.toml"
-        if not deps and not lock.exists():
+        if not deps:  # stdlib-only (the release workflow still ships an empty pylock.toml)
             return None
         venv = module_dir / ".venv"
         what = f"building the environment of {module_dir.name}"
@@ -164,7 +164,8 @@ def project_dependencies(module_dir: Path) -> list[str]:
 
 
 def lock_hash(module_dir: Path) -> str | None:
+    """sha256 of the module's pylock.toml; None when it has no Python dependencies."""
     lock = module_dir / "pylock.toml"
-    if not lock.exists():
+    if not lock.exists() or not project_dependencies(module_dir):
         return None
     return hashlib.sha256(lock.read_bytes()).hexdigest()

@@ -142,10 +142,13 @@ def test_venvs_share_files_and_allow_conflicts(server: Server, root: Root) -> No
     b = _module(root, "conv.b", "1.0.0", lock1, ["xfcdemo==1.0.0"])
     c = _module(root, "conv.c", "1.0.0", lock2, ["xfcdemo==2.0.0"])
     none = _module(root, "fmt.x", "1.0.0", None, [])
+    empty_lock = 'lock-version = "1.0"\ncreated-by = "uv"\npackages = []\n'
+    stdlib = _module(root, "fmt.y", "1.0.0", empty_lock, [])
     uv = envs.Uv(root)
     py = root.runtime_python()
     venvs = [uv.build_venv(d, py) for d in (a, b, c)]
     assert uv.build_venv(none, py) is None
+    assert uv.build_venv(stdlib, py) is None and envs.lock_hash(stdlib) is None
     files = [_site(v) / "xfcdemo" / "__init__.py" for v in venvs]  # type: ignore[arg-type]
     assert "1.0.0" in files[0].read_text() and "2.0.0" in files[2].read_text()
     st = [os.stat(f) for f in files]
