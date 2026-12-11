@@ -40,6 +40,7 @@ from xfc_core.versions import Version
 from .errors import EnvError, IntegrityError, ManagerError
 from .fetch import sha256_file
 from .http import Http
+from .launchfile import remove_old_files  # noqa: F401 - re-exported
 
 log = logging.getLogger("xfc.manager")
 
@@ -355,18 +356,3 @@ def stub_template(root: Root, windowed: bool) -> Path | None:
         if p.is_file():
             return p
     return None
-
-
-def remove_old_files(root: Root) -> list[str]:
-    """``*.old`` files left by swaps (Windows: once nothing runs them any more)."""
-    removed = []
-    for d in (root.path, root.runtime_dir):
-        if not d.is_dir():
-            continue
-        for p in d.glob("*.old"):
-            try:
-                p.unlink()
-                removed.append(root.relative(p))
-            except OSError:
-                pass
-    return removed

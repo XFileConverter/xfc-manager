@@ -214,7 +214,7 @@ class Launcher:
         staged += [f"runtime.{c}" for c in state.runtime_staged]
         migrate = not self.root.launch_file.exists()
         if os.name == "nt":
-            from .runtime import remove_old_files
+            from .launchfile import remove_old_files
 
             remove_old_files(self.root)  # stubs and uv replaced while they ran
         if not (moved or staged or migrate):

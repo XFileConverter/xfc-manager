@@ -305,3 +305,18 @@ def _replace(path: Path, data: bytes) -> bool:
         pass
     atomic_write(path, data)
     return True
+
+
+def remove_old_files(root: Root) -> list[str]:
+    """``*.old`` files left by swaps (Windows: once nothing runs them any more)."""
+    removed = []
+    for d in (root.path, root.runtime_dir):
+        if not d.is_dir():
+            continue
+        for p in d.glob("*.old"):
+            try:
+                p.unlink()
+                removed.append(root.relative(p))
+            except OSError:
+                pass
+    return removed
