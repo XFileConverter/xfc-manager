@@ -306,3 +306,41 @@ class FakeGitHub:
         )
         self.server.add(f"/api/repos/{repo}/releases", self.releases[repo], require_auth=auth)
         return Published(module_id, version, zb, man, self.server.url + f"/{repo}/zip")
+
+
+def wheel(name: str, version: str, code: str = "") -> bytes:
+    """A minimal pure-Python wheel: package ``name`` with ``VERSION`` set."""
+    import base64
+
+    dist = f"{name}-{version}.dist-info"
+    files = {
+        f"{name}/__init__.py": f"VERSION = {version!r}\n{code}",
+        f"{dist}/METADATA": f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n",
+        f"{dist}/WHEEL": "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\n"
+        "Tag: py3-none-any\n",
+    }
+    record = ""
+    for n, c in files.items():
+        digest = base64.urlsafe_b64encode(hashlib.sha256(c.encode()).digest()).rstrip(b"=")
+        record += f"{n},sha256={digest.decode()},{len(c.encode())}\n"
+    files[f"{dist}/RECORD"] = record + f"{dist}/RECORD,,\n"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for n in sorted(files):
+            z.writestr(zipfile.ZipInfo(n, (2020, 1, 1, 0, 0, 0)), files[n])
+    return buf.getvalue()
+
+
+def serve_wheel(server: Server, name: str, version: str) -> str:
+    """Serve a wheel and return the pylock.toml that installs it."""
+    data = wheel(name, version)
+    fname = f"{name}-{version}-py3-none-any.whl"
+    # like PyPI's file host: wheels are immutable, so uv reuses its cached, unpacked copy
+    headers = {"Cache-Control": "max-age=365000000, immutable"}
+    server.add(f"/wheels/{fname}", data, etag=False, headers=headers)
+    sha = hashlib.sha256(data).hexdigest()
+    return (
+        'lock-version = "1.0"\ncreated-by = "test"\nrequires-python = ">=3.13"\n\n'
+        f'[[packages]]\nname = "{name}"\nversion = "{version}"\n'
+        f'wheels = [{{ url = "{server.url}/wheels/{fname}", hashes = {{ sha256 = "{sha}" }} }}]\n'
+    )
