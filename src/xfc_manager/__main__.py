@@ -26,6 +26,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--module", action="append", default=[], help="also install this module")
     p.add_argument("--no-defaults", action="store_true", help="only core and manager")
     p.add_argument("--uv", help="uv executable to copy into the root (default: from the PATH)")
+    p = sub.add_parser(
+        "repair", help="fix a root: unfinished installs, the launch pointer, the launcher files"
+    )
+    p.add_argument("root")
     p = sub.add_parser("run", help="run an entry point of a root")
     p.add_argument("--root", required=True)
     p.add_argument("-e", "--entry", default="entry.cli")
@@ -55,6 +59,12 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"warning: {w}", file=sys.stderr)
             for launcher in launchers:
                 print(f"launcher: {launcher}")
+            return 0
+        if args.command == "repair":
+            from .launch import repair
+
+            for action in repair(Root(args.root)) or ["nothing to repair"]:
+                print(action)
             return 0
         rest = args.args[1:] if args.args[:1] == ["--"] else args.args
         return run(Root(args.root), args.entry, rest)

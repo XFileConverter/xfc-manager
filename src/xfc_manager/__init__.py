@@ -41,6 +41,8 @@ _API = {
     "parse_spec": "manager",
     "Plan": "resolver",
     "Change": "resolver",
+    "restart": "launch",
+    "resume_state": "launch",
 }
 
 

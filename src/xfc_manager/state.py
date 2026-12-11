@@ -33,6 +33,7 @@ class VersionRecord:
     sha256: str | None = None  # of module.zip
     lock: str | None = None  # sha256 of pylock.toml
     installed_at: str | None = None
+    activated_at: str | None = None  # when it last became active (crash hint, L7)
     path: str | None = None  # linked checkout, relative to the root
 
     @property
@@ -120,6 +121,9 @@ class InstalledState:
             if self.modules[mid].active or self.modules[mid].staged
         }
         atomic_write(root.installed_file, json.dumps(data, indent=2) + "\n")
+        from .launchfile import write_pointer
+
+        write_pointer(root, self)  # the launchers start what installed.json says
 
     def get(self, module_id: str) -> ModuleState:
         return self.modules.setdefault(module_id, ModuleState(module_id))

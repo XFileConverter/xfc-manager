@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -19,7 +18,6 @@ from xfc_core.state import Snapshot
 from xfc_manager import fetch
 from xfc_manager.errors import IntegrityError, ManagerError, ResolveError
 from xfc_manager.http import Http
-from xfc_manager.launch import write_launchers
 from xfc_manager.manager import Manager, parse_spec
 from xfc_manager.sources import ModuleSource
 from xfc_manager.state import InstalledState
@@ -336,27 +334,6 @@ def test_reinstall_previous_reuses_dir(env: Env) -> None:
     _, staged, activated = env.manager().install(["conv.a@1.0.0"])
     assert staged.staged == ["conv.a@1.0.0"] and activated.activated == ["conv.a@1.0.0"]
     assert len(env.server.requests("/official/dl/conv.a/1.0.0/module.zip")) == n
-
-
-def test_write_launchers(env: Env) -> None:
-    env.reg.publish("xfc.manager", "0.1.0")
-    env.reg.publish("entry.cli", "1.0.0")
-    env.manager().install(["xfc.manager", "entry.cli"])
-    st = env.state()
-    st.runtime = "3.13.9"
-    exe = env.root.runtime_dir_for("3.13.9") / (
-        "python.exe" if sys.platform == "win32" else "bin/python3"
-    )
-    exe.parent.mkdir(parents=True)
-    exe.write_text("")
-    st.save(env.root)
-    written = write_launchers(env.root, env.state())
-    assert sorted(p.name for p in written) == ["xfc-cli", "xfc-cli.cmd"]
-    sh = (env.root.path / "xfc-cli").read_text()
-    assert "runtime/python-3.13.9/" in sh and "modules/xfc/manager/0.1.0/src" in sh
-    assert "-- entry.cli" in sh and os.access(env.root.path / "xfc-cli", os.X_OK)
-    cmd = (env.root.path / "xfc-cli.cmd").read_text()
-    assert "\\modules\\xfc\\manager\\0.1.0\\src" in cmd and "%*" in cmd
 
 
 def test_integrity_of_wrong_archive(env: Env) -> None:

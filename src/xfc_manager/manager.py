@@ -124,6 +124,7 @@ class Manager:
         github_api: str = GITHUB_API,
         platform: str | None = None,
         uv: envs.Uv | None = None,
+        lock_timeout: float = 10.0,
     ) -> None:
         from . import __version__
 
@@ -135,7 +136,7 @@ class Manager:
         self.github_api = github_api
         self.platform = platform or current_platform()
         self._uv = uv
-        self.lock = ManagerLock(root)
+        self.lock = ManagerLock(root, timeout=lock_timeout)
         self._catalog: RemoteCatalog | None = None
 
     def _load_config(self) -> dict[str, Any]:
@@ -459,6 +460,7 @@ class Manager:
                 if m.active is not None and not m.active.is_link:
                     m.previous = m.active
                 m.active, m.staged = m.staged, None
+                m.active.activated_at = now()
                 result.activated.append(f"{mid}@{m.active.version}")
             if todo:
                 state.save(self.root)
@@ -520,10 +522,9 @@ class Manager:
             )
 
     def _after_activation(self, state: InstalledState, ids: list[str]) -> None:
-        if state.runtime:
-            from .launch import write_launchers
+        from .launchfile import write_launchers
 
-            write_launchers(self.root, state)
+        write_launchers(self.root, state)
 
     # ---- one-call operations ------------------------------------------------------------
 
@@ -605,6 +606,7 @@ class Manager:
             backup = self.root.config_backup_dir / f"{module_id}@{prev.version}.toml"
             if backup.exists():
                 shutil.copy2(backup, self.root.config_file(module_id))
+            prev.activated_at = None  # a rollback is no new update to offer a rollback for
             m.active, m.previous = prev, m.active
             m.pinned = prev.version
             state.save(self.root)
