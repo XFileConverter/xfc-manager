@@ -49,7 +49,7 @@ xfc-cli args…  (script or stub: XFC_ROOT=<own dir>, python/core/manager from s
 │     not a re-exec?            activate everything staged
 │                               gc(prune_uv_cache=False)
 │                               core/manager/runtime changed → re-exec (L5)
-├─ 4. start the entry point: runtime python -I -c <boot shim> <core src> entry <id>@<ver> -- args
+├─ 4. start the entry point: runtime python -I -X utf8 -c <boot shim> <core src> entry <id>@<ver> -- args
 │     env: XFC_ROOT, XFC_LAUNCHER=<token>, XFC_RESUME (after a restart)
 └─ 5. wait
       75 + state/restart/<token>.json → back to 3 with the stored argv  (L6)

@@ -91,6 +91,10 @@ def entry_command(root: Root, entry_id: str, args: list[str]) -> list[str]:
     return [
         str(root.runtime_python()),
         "-I",
+        # UTF-8 mode: stdout/stderr and open() use UTF-8 on every platform (Windows pipes would
+        # otherwise use the ANSI code page and fail on characters such as "→")
+        "-X",
+        "utf8",
         "-c",
         boot.SHIM,
         str(core.dir / "src"),
@@ -352,7 +356,7 @@ class Launcher:
                 )
             return
         for mid, new, old in recent:
-            sys.stderr.write(f"Roll back {mid} {new} → {old}? [y/N] ")
+            sys.stderr.write(f"Roll back {mid} {new} -> {old}? [y/N] ")
             sys.stderr.flush()
             if sys.stdin.readline().strip().lower() not in ("y", "yes"):
                 continue

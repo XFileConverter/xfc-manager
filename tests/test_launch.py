@@ -49,7 +49,7 @@ def record(argv, **extra):
     data = {
         "argv": argv, "entry": __file__, "core": xfc_core.__file__,
         "manager": xfc_manager.__file__, "resume": resume_state(),
-        "launcher": os.environ.get("XFC_LAUNCHER"), **extra,
+        "launcher": os.environ.get("XFC_LAUNCHER"), "utf8": sys.flags.utf8_mode, **extra,
     }
     with open(_root() / "runs.jsonl", "a", encoding="utf-8") as f:
         f.write(json.dumps(data) + "\\n")
@@ -66,6 +66,7 @@ def run(argv):
     action = argv[0] if argv else "record"
     if action == "record":
         record(argv)
+        print("recorded \u2192 runs.jsonl")  # not ASCII: stdout is a pipe in the tests
         return 0
     if action == "restart":
         record(argv)
@@ -216,6 +217,8 @@ def test_pointer_and_fixed_launchers(env: LaunchEnv) -> None:
     assert run["argv"] == ["record", "a b", "c"]
     assert version_in(run["core"], "core") == "0.3.0"
     assert run["launcher"]  # the entry point knows its launcher's token
+    assert run["utf8"] == 1  # UTF-8 mode, so printing "\u2192" to a pipe works on Windows too
+    assert "recorded" in proc.stdout
     assert list(env.root.instances_dir.glob("*.json")) == []  # both unregistered
 
 
