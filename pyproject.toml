@@ -1,0 +1,54 @@
+[project]
+name = "xfc-manager"
+version = "0.1.0"
+description = "Module manager and updater: registry client, installs, staged updates, rollback, uv environments"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.13"
+authors = [{ name = "XFileConverter contributors" }]
+# Must stay empty: manager runs on the bare runtime Python (standard library only).
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/XFileConverter/xfc-manager"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "xfc-core",  # provided by the manager at runtime; installed here only for development
+]
+
+[tool.uv.sources]
+xfc-core = { git = "https://github.com/XFileConverter/xfc-core", branch = "main" }
+
+[build-system]
+requires = ["uv_build>=0.13,<1"]
+build-backend = "uv_build"
+
+# ---------------------------------------------------------------------------
+# XFileConverter manifest (schema 1). Reference: xfc-docs/conventions.md
+# ---------------------------------------------------------------------------
+[tool.xfc]
+schema = 1
+id = "xfc.manager"
+kind = "manager"
+platforms = ["linux", "macos", "windows"]
+
+[tool.xfc.requires]
+"xfc.core" = ">=0.1,<1"
+
+# Persistent per-module settings, stored in <root>/config/xfc.manager.toml.
+# [tool.xfc.config]
+# schema-version = 1
+# [tool.xfc.config.fields]
+# example = { type = "int", default = 1, label = "Example setting" }
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

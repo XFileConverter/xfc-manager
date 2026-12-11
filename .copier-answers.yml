@@ -1,0 +1,9 @@
+# Changes here will be overwritten by Copier; NEVER EDIT MANUALLY
+_commit: b56b16f
+_src_path: gh:XFileConverter/xfc-module-template
+author: XFileConverter contributors
+core_requirement: '>=0.1,<1'
+description: 'Module manager and updater: registry client, installs, staged updates,
+    rollback, uv environments'
+kind: manager
+license: MIT
