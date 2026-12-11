@@ -35,13 +35,19 @@ kind = "manager"
 platforms = ["linux", "macos", "windows"]
 
 [tool.xfc.requires]
-"xfc.core" = ">=0.1,<1"
+"xfc.core" = ">=0.2,<1"
 
-# Persistent per-module settings, stored in <root>/config/xfc.manager.toml.
-# [tool.xfc.config]
-# schema-version = 1
-# [tool.xfc.config.fields]
-# example = { type = "int", default = 1, label = "Example setting" }
+# Persistent settings, stored in <root>/config/xfc.manager.toml. Custom registries and module
+# sources are in <root>/config/sources.toml (DESIGN.md, M5).
+[tool.xfc.config]
+schema-version = 1
+
+[tool.xfc.config.fields]
+channel = { type = "enum", default = "stable", choices = ["stable", "beta"], label = "Update channel", help = "beta also offers pre-releases" }
+check_interval_hours = { type = "int", default = 24, min = 0, max = 8760, label = "Hours between background update checks", help = "0 = never check in the background" }
+github_token = { type = "str", default = "", label = "Default GitHub token", help = "A reference, never the token itself: env:NAME, file:PATH, keyring:NAME or secret:NAME" }
+verify_attestations = { type = "bool", default = false, label = "Verify build attestations", help = "Needs the gh CLI on the PATH" }
+official_index = { type = "str", default = "https://xfileconverter.github.io/xfc-registry/index.json", label = "Official registry index URL" }
 
 [tool.ruff]
 line-length = 100
