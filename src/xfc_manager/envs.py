@@ -18,6 +18,7 @@ import tempfile
 import tomllib
 from pathlib import Path
 
+from xfc_core.errors import VersionError
 from xfc_core.root import Root, python_in
 from xfc_core.versions import Version
 
@@ -54,6 +55,15 @@ def copy_uv_into(root: Root, source: Path | None = None) -> Path:
         root.runtime_dir.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dest)
     return dest
+
+
+def _full_version(text: str) -> str | None:
+    """``3.13.18`` → itself; ``3.13`` (a minor-version link) or anything else → None."""
+    try:
+        Version.parse(text)
+    except VersionError:
+        return None
+    return text if text.count(".") == 2 else None
 
 
 class Uv:
@@ -116,16 +126,20 @@ class Uv:
                 downloads=True,
                 what=f"installing Python {minor}",
             )
+            # cpython-3.13.18-<platform>; newer uv also adds a link cpython-3.13-<platform>
+            # (a symlink, or on Windows a junction) to it
             found = [
-                d
+                (version, d)
                 for d in Path(tmp).iterdir()
-                if d.is_dir() and not d.is_symlink() and d.name.startswith("cpython-")
+                if d.name.startswith("cpython-")
+                and d.is_dir()
+                and not d.is_symlink()
+                and not d.is_junction()
+                and (version := _full_version(d.name.split("-")[1]))
             ]
             if not found:
                 raise EnvError(f"uv installed no CPython {minor} into {tmp}")
-            src = found[0]
-            version = src.name.split("-")[1]
-            Version.parse(version)  # sanity: "3.13.18"
+            version, src = found[0]
             dest = self.root.runtime_dir_for(version)
             if not dest.exists():
                 os.replace(src, dest)

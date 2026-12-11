@@ -176,3 +176,25 @@ def test_install_runtime_online(root: Root) -> None:
     assert [p.name for p in root.runtime_dir.iterdir() if not p.name.startswith(".")] == [
         f"python-{version}"
     ]
+
+
+def test_install_runtime_skips_minor_version_link(
+    root: Root, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Newer uv adds cpython-3.13-<platform> (a symlink, or a junction on Windows) beside
+    cpython-3.13.18-<platform>; only the full version is the runtime."""
+
+    def fake_run(self: envs.Uv, *args: str, **kwargs: object) -> str:
+        tmp = Path(args[args.index("--install-dir") + 1])
+        real = tmp / "cpython-3.13.18-test-x86_64-none"
+        exe = real / "python.exe" if sys.platform == "win32" else real / "bin" / "python3"
+        exe.parent.mkdir(parents=True)
+        exe.write_text("")
+        # a plain dir stands in for the link, whatever this platform makes of links
+        (tmp / "cpython-3.13-test-x86_64-none").mkdir()
+        return ""
+
+    monkeypatch.setattr(envs.Uv, "run", fake_run)
+    assert envs.Uv(root, Path("uv")).install_runtime("3.13") == "3.13.18"
+    assert root.runtime_dir_for("3.13.18").is_dir()
+    assert envs._full_version("3.13") is None and envs._full_version("x") is None
