@@ -220,8 +220,7 @@ class Launcher:
 
         try:
             manager = Manager(self.root, lock_timeout=0)
-            if moved:
-                log.info("the root moved from %s to %s", state.last_root, self.root.path)
+            if moved:  # repair() reports the move itself
                 for action in manager.repair():
                     log.info("repair: %s", action)
             if migrate:
