@@ -462,8 +462,16 @@ def test_fast_path_imports_little(env: LaunchEnv) -> None:
     py, core, mgr = launchfile.read_pointer(env.root)
     code = textwrap.dedent(
         f"""
-        import sys
+        import sys, traceback
         sys.path[0:0] = [{str(core)!r}, {str(mgr)!r}]
+
+        class Trace:  # who imports a heavy module (printed on failure)
+            def find_spec(self, name, path=None, target=None):
+                if name in ("xfc_core.manifest", "xfc_manager.manager"):
+                    traceback.print_stack(file=sys.stderr)
+                return None
+
+        sys.meta_path.insert(0, Trace())
         from xfc_core.root import Root
         from xfc_manager.launch import Launcher
         assert Launcher(Root({str(env.root.path)!r}), "entry.demo").prepare() is False
@@ -474,7 +482,7 @@ def test_fast_path_imports_little(env: LaunchEnv) -> None:
     )
     out = subprocess.run([str(py), "-I", "-c", code], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
-    assert out.stdout.strip() == "[]"
+    assert out.stdout.strip() == "[]", out.stderr
 
 
 def test_launcher_overhead(env: LaunchEnv) -> None:
