@@ -15,6 +15,7 @@ is a separate asset that is only downloaded when the resolver looks at that rele
 from __future__ import annotations
 
 import logging
+import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -34,6 +35,7 @@ INDEX_SCHEMA = 1
 GITHUB_API = "https://api.github.com"
 REQUIRED_ASSETS = ("module.zip", "xfc-manifest.json")
 RELEASES_PER_REPO = 10
+GITHUB_HOSTS = ("github.com", "api.github.com", "objects.githubusercontent.com")
 
 
 @dataclass(frozen=True)
@@ -138,20 +140,31 @@ def _protected(module_id: str, kind: str) -> bool:
     return module_id in CORE_IDS or kind == "entrypoint"
 
 
+def _is_github(url: str) -> bool:
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    return host in GITHUB_HOSTS or host.endswith(".githubusercontent.com")
+
+
 def load_catalog(
-    sources: Sources, http: Http, root: Root, *, github_api: str = GITHUB_API
+    sources: Sources,
+    http: Http,
+    root: Root,
+    *,
+    github_api: str = GITHUB_API,
+    default_token: str | None = None,
 ) -> RemoteCatalog:
+    """``default_token`` is used for GitHub requests of sources that name no token."""
     cat = RemoteCatalog()
     ok = 0
     for reg in sources.registries:
         try:
-            _load_registry(cat, reg, http, root)
+            _load_registry(cat, reg, http, root, default_token)
             ok += 1
         except (NetworkError, SourceError) as e:
             cat.warnings.append(f"registry {reg.name}: {e}")
     for mod in sources.modules:
         try:
-            _load_module_source(cat, mod, http, root, github_api)
+            _load_module_source(cat, mod, http, root, github_api, default_token)
             ok += 1
         except (NetworkError, SourceError) as e:
             cat.warnings.append(f"{mod.id} from {mod.repo}: {e}")
@@ -160,8 +173,11 @@ def load_catalog(
     return cat
 
 
-def _load_registry(cat: RemoteCatalog, reg: RegistrySource, http: Http, root: Root) -> None:
-    resp = http.get(reg.index, token=resolve_token(reg.token, root), accept="application/json")
+def _load_registry(
+    cat: RemoteCatalog, reg: RegistrySource, http: Http, root: Root, default: str | None
+) -> None:
+    token = resolve_token(reg.token, root) or (default if _is_github(reg.index) else None)
+    resp = http.get(reg.index, token=token, accept="application/json")
     if resp.stale:
         cat.stale.append(reg.label)
     data = resp.json()
@@ -230,7 +246,7 @@ def _entry_from_index(module_id: str, raw: dict[str, Any], reg: RegistrySource) 
 
 
 def _load_module_source(
-    cat: RemoteCatalog, mod: ModuleSource, http: Http, root: Root, api: str
+    cat: RemoteCatalog, mod: ModuleSource, http: Http, root: Root, api: str, default: str | None
 ) -> None:
     old = cat.modules.get(mod.id)
     kind = old.kind if old else (kind_of_id(mod.id) or "")
@@ -240,7 +256,7 @@ def _load_module_source(
             "confirm_core_override = true"
         )
         return
-    token = resolve_token(mod.token, root)
+    token = resolve_token(mod.token, root) or default
     url = f"{api.rstrip('/')}/repos/{mod.repo}/releases?per_page={RELEASES_PER_REPO}"
     resp = http.get(url, token=token, accept="application/vnd.github+json")
     if resp.stale:
