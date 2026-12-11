@@ -72,7 +72,7 @@ def _zip(entries: dict[str, bytes], link: str | None = None) -> bytes:
     [
         ({"../evil": b"x"}, None, "unsafe path"),
         ({"/abs": b"x"}, None, "unsafe path"),
-        ({"a\\b": b"x"}, None, "unsafe path"),
+        ({"..\\evil": b"x"}, None, "unsafe path"),  # Windows' zipfile reads it as ../evil
         ({"C:/x": b"x"}, None, "unsafe path"),
         ({"pyproject.toml": b""}, "src/link", "links"),
         ({"README": b"x"}, None, "no pyproject"),
