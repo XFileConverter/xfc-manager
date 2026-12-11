@@ -208,3 +208,20 @@ def test_missing_requirement_skips_release() -> None:
     plan = Resolver(cat.catalog, {"xfc.core": CORE}, CTX).resolve(install={"conv.a": None})
     assert summary(plan) == {"conv.a": ("1.0.0", "requested")}
     assert plan.held_back["conv.a"] == "conv.a 2.0.0 requires lib.gone, which is in no registry"
+
+
+def test_existing_conflict_between_unchanged_modules_is_ignored() -> None:
+    # e.g. a dev root whose linked checkouts disagree: updates of other modules still work
+    cat = base().add("conv.a", "1.0.0").add("conv.a", "1.1.0")
+    installed = {
+        "xfc.core": inst("xfc.core", "0.1.0", linked=True),
+        "xfc.manager": inst("xfc.manager", "0.1.0", {"xfc.core": ">=0.2"}, linked=True),
+        "conv.a": inst("conv.a", "1.0.0", {"xfc.core": ">=0"}),
+    }
+    plan = Resolver(cat.catalog, installed, CTX).resolve(update=["conv.a"])
+    assert summary(plan) == {"conv.a": ("1.1.0", "update")}
+    # but a change must not create a new violation
+    cat.add("conv.a", "1.2.0", requires={"xfc.core": ">=0.5"})
+    plan = Resolver(cat.catalog, installed, CTX).resolve(update=["conv.a"])
+    assert summary(plan) == {"conv.a": ("1.1.0", "update")}
+    assert "conv.a" in plan.held_back

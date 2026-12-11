@@ -282,6 +282,8 @@ class Resolver:
         mid: str, choice: _Choice, reqs: Mapping[str, SpecifierSet], assign: dict[str, _Choice]
     ) -> bool:
         for other, oc in assign.items():
+            if isinstance(choice, _Keep) and isinstance(oc, _Keep):
+                continue  # both unchanged: a conflict that already exists isn't ours to block
             spec = oc.requires.get(mid)
             if spec is not None and not _ok(spec, choice.version):
                 return False
