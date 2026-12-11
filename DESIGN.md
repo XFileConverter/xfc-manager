@@ -1,6 +1,6 @@
 # xfc-manager design (phase 2)
 
-Status: **draft, needs your decisions in §0** (2026-12-11). The approved architecture is in
+Status: **accepted** (2026-12-11). All recommendations in §0, and the smaller choices, were accepted. The approved architecture is in
 [xfc-docs/architecture.md](https://xfileconverter.github.io/xfc-docs/architecture/) (§4–§10 there
 are about the manager). This document turns them into a concrete package design. Core's
 design, which this one builds on, is in `xfc-core/DESIGN.md`.
@@ -10,7 +10,7 @@ core's modules (`versions`, `manifest`, `root`, `state`, `host`) and never the r
 
 ---
 
-## 0. Decisions needed
+## 0. Decisions (accepted)
 
 | # | Topic | Problem | Recommendation |
 |---|---|---|---|
