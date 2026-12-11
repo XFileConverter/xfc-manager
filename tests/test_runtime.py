@@ -213,10 +213,34 @@ def test_python_update_gc_and_next_start(env: LaunchEnv, monkeypatch: pytest.Mon
     assert "runtime/python-3.13.50/bin/python3" in env.root.launch_file.read_text()
     assert "starting the launcher again" in (env.root.logs_dir / "launcher.log").read_text()
     assert version_in(env.runs()[0]["core"], "core") == "0.3.0"
-    # the launcher that switched was itself running on the old runtime, so its gc kept it;
-    # now nothing uses it any more
+    # the launcher that switched ran on the old runtime, so its gc kept it (and the launcher
+    # it started again skips the start-up work); the next start finds it unused
     assert env.root.runtime_dir_for("3.13.1").exists()
-    assert "runtime/python-3.13.1" in env.manager().gc(prune_uv_cache=False)
+    assert env.launch("record").returncode == 0
+    assert not env.root.runtime_dir_for("3.13.1").exists()
+    assert "removed runtime/python-3.13.1" in (env.root.logs_dir / "launcher.log").read_text()
+
+
+@pytest.mark.skipif(not POSIX, reason="fake runtimes are symlinks to the test's Python")
+def test_start_removes_a_runtime_left_by_update(env: LaunchEnv) -> None:
+    """`xfc modules update` switched Python while it ran on the old one, so its own gc kept the
+    old runtime; the next start, with nothing else running, removes it."""
+    _fake_runtime(env.root, "3.13.1")
+    _fake_runtime(env.root, "3.13.2")
+    st = env.state()
+    st.runtime = "3.13.2"
+    st.save(env.root)
+    holder = _hold_instance(env.root)
+    try:
+        assert env.launch("record").returncode == 0
+        assert env.root.runtime_dir_for("3.13.1").is_dir()  # another instance runs: kept
+    finally:
+        assert holder.stdin is not None
+        holder.stdin.close()
+        holder.wait(timeout=30)
+    assert env.launch("record").returncode == 0
+    assert not env.root.runtime_dir_for("3.13.1").exists()
+    assert env.root.runtime_dir_for("3.13.2").is_dir()
 
 
 @pytest.mark.skipif(not POSIX, reason="fake runtimes are symlinks to the test's Python")

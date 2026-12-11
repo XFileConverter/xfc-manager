@@ -217,11 +217,16 @@ class Launcher:
         staged = [mid for mid, m in state.modules.items() if m.staged]
         staged += [f"runtime.{c}" for c in state.runtime_staged]
         migrate = not self.root.launch_file.exists()
+        # a Python runtime left behind by an update (gc keeps it while an instance uses it)
+        keep = {f"python-{state.runtime}", f"python-{state.runtime_staged.get('python')}"}
+        old_runtime = bool(state.runtime) and any(
+            d.name not in keep for d in self.root.runtime_dir.glob("python-*")
+        )
         if os.name == "nt":
             from .launchfile import remove_old_files
 
             remove_old_files(self.root)  # stubs and uv replaced while they ran
-        if not (moved or staged or migrate):
+        if not (moved or staged or migrate or old_runtime):
             return False
         before = self._pointer()
         from .errors import BusyError
@@ -236,21 +241,25 @@ class Launcher:
                 write_pointer(self.root, InstalledState.load(self.root))
                 for path in write_launchers(self.root):
                     log.info("wrote %s", path.name)
-            if staged:
+            if staged or old_runtime:
                 others = others_running(self.root)
                 if others:
-                    log.info(
-                        "staged %s stay staged: %d other instance(s) running",
-                        ", ".join(staged),
-                        len(others),
-                    )
+                    if staged:
+                        log.info(
+                            "staged %s stay staged: %d other instance(s) running",
+                            ", ".join(staged),
+                            len(others),
+                        )
                 else:
-                    result = manager.activate()
-                    for ref in result.activated:
-                        log.info("activated %s", ref)
-                    for mid, why in result.deferred.items():
-                        log.info("%s stays staged: %s", mid, why)
-                    if result.activated:
+                    activated: list[str] = []
+                    if staged:
+                        result = manager.activate()
+                        activated = result.activated
+                        for ref in activated:
+                            log.info("activated %s", ref)
+                        for mid, why in result.deferred.items():
+                            log.info("%s stays staged: %s", mid, why)
+                    if activated or old_runtime:
                         for path in manager.gc(prune_uv_cache=False):
                             log.info("removed %s", path)
         except BusyError:
