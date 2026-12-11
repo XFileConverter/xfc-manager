@@ -207,7 +207,7 @@ def test_pointer_and_fixed_launchers(env: LaunchEnv) -> None:
     cmd = (env.root.path / "xfc-demo.cmd").read_bytes()
     assert "0.3.0" not in sh and b"0.3.0" not in cmd  # no versions in the launcher files
     assert os.access(env.root.path / "xfc-demo", os.X_OK) or WINDOWS
-    assert cmd.endswith(b"-- entry.demo %* & exit /b\r\n")
+    assert cmd.endswith(b"-- entry.demo %* & call exit /b %%ERRORLEVEL%%\r\n")
 
     proc = env.launch("record", "a b", "c")
     assert proc.returncode == 0, proc.stderr
@@ -250,8 +250,8 @@ def test_migrating_a_running_phase2_cmd(env: LaunchEnv) -> None:
     resume = launchfile.resume_offset(old)
     assert resume is not None and old[resume:].startswith(b"exit /b %ERRORLEVEL%")
     # a cmd.exe still running the old file goes on reading here and exits
-    assert new[resume:].startswith(b"exit /b\r\n")
-    assert new.endswith(launchfile.cmd_text("entry.demo").encode().split(b"exit /b\r\n", 1)[1])
+    assert new[resume:].startswith(b"exit /b %ERRORLEVEL%\r\n")
+    assert new.endswith(launchfile.cmd_text("entry.demo").encode().split(b"\r\n:xfc\r\n", 1)[1])
     assert launchfile.write_launchers(env.root) == []  # padded, but not rewritten again
 
 

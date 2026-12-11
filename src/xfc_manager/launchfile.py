@@ -138,12 +138,14 @@ def cmd_text(entry_id: str, resume_at: int | None = None) -> str:
     """The ``.cmd`` launcher.
 
     cmd.exe reads a batch file line by line, by byte offset, while it runs. The line that starts
-    Python ends with ``& exit /b``, so cmd has parsed the exit before Python runs, and a file
-    rewritten in the meantime is never read again. ``resume_at`` is for replacing an older file
-    that's still running: the offset where that cmd will go on reading. An ``exit /b`` line is
+    Python ends with ``& call exit /b %%ERRORLEVEL%%``, so cmd has parsed the exit before Python
+    runs, and a file rewritten in the meantime is never read again. (A plain ``exit /b`` there
+    would return 0; ``call`` expands ``%ERRORLEVEL%`` again when it runs, after Python.)
+    ``resume_at`` is for replacing an older file that's still running: the offset where that cmd
+    will go on reading. An ``exit /b %ERRORLEVEL%`` line is
     placed exactly there (the normal path jumps over it).
     """
-    exit_line = "exit /b\r\n"
+    exit_line = "exit /b %ERRORLEVEL%\r\n"  # read (and expanded) only after Python exited
     pad = ""
     if resume_at is not None:
         n = resume_at - len(_CMD_HEAD) - len("rem \r\n")
@@ -170,7 +172,7 @@ def cmd_text(entry_id: str, resume_at: int | None = None) -> str:
         '& set /p "XFC_MGR=")\r\n'
         + "".join(fix)
         + f'"%XFC_PY%" -I -c "{LAUNCH_SHIM}" "%XFC_CORE%" "%XFC_MGR%" -- {entry_id} %* '
-        "& exit /b\r\n"
+        "& call exit /b %%ERRORLEVEL%%\r\n"
     )
 
 
