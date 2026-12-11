@@ -90,15 +90,16 @@ class Update:
     id: str
     current: Version
     target: Version
-    source: str                 # "registry:official", "registry:<name>", "repo:<owner/name>"
+    source: str  # "registry:official", "registry:<name>", "repo:<owner/name>"
     changelog_url: str
-    live_ok: bool               # converters, formats, libraries: no restart needed
+    live_ok: bool  # converters, formats, libraries: no restart needed
     with_dependants: list[str]  # modules updated together so their requires stay valid
+
 
 @dataclass(frozen=True)
 class Plan:
-    install: list[Candidate]    # in dependency order
-    held_back: dict[str, str]   # id → reason ("conv.x requires fmt.raster <1")
+    install: list[Candidate]  # in dependency order
+    held_back: dict[str, str]  # id → reason ("conv.x requires fmt.raster <1")
 ```
 
 `progress` is a callback `(module_id, stage, fraction | None)`, with `stage` one of

@@ -5,17 +5,12 @@ on:
     tags: ["v*"]
 
 jobs:
+  # Linux and Windows gate the release. macOS is tested by ci-macos.yml, which also runs on the
+  # tag but never holds the release up (its runners are scarce).
   test:
     uses: XFileConverter/.github/.github/workflows/test-module.yml@v1
     with:
       os: '["ubuntu-latest", "windows-latest"]'
-
-  # macOS runners are scarce: these tests run beside the release instead of before it, and a
-  # failure there is only a warning (see advisory-os in test-module.yml).
-  test-macos:
-    uses: XFileConverter/.github/.github/workflows/test-module.yml@v1
-    with:
-      os: '["macos-latest"]'
 
   release:
     needs: test

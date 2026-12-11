@@ -1,0 +1,17 @@
+name: CI (macOS, advisory)
+
+# macOS runners are scarce and jobs often time out waiting for one, so macOS is advisory: test
+# failures are warnings (advisory-os in test-module.yml), and this workflow is separate from CI
+# and Release, so it never holds up or fails either of them.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    uses: XFileConverter/.github/.github/workflows/test-module.yml@v1
+    with:
+      os: '["macos-latest"]'
