@@ -57,7 +57,9 @@ def _zip(entries: dict[str, bytes], link: str | None = None) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         for name, data in entries.items():
-            z.writestr(name, data)
+            info = zipfile.ZipInfo("placeholder")
+            info.filename = name  # set directly: ZipInfo() would turn "\\" into "/" on Windows
+            z.writestr(info, data)
         if link:
             info = zipfile.ZipInfo(link)
             info.external_attr = (stat.S_IFLNK | 0o777) << 16

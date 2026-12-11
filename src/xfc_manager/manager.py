@@ -146,9 +146,15 @@ class Manager:
             "verify_attestations": False,
             "official_index": "https://xfileconverter.github.io/xfc-registry/index.json",
         }
-        if self.manifest is None or self.manifest.config is None:
-            return defaults
-        return {**defaults, **core_config.load_config(self.root, self.manifest)}
+        if self.manifest is not None and self.manifest.config is not None:
+            return {**defaults, **core_config.load_config(self.root, self.manifest)}
+        # no manifest next to the package (pip-installed, e.g. as another module's dev
+        # dependency): take the stored values whose type matches the default
+        stored, _ = core_config.read_stored(self.root, "xfc.manager")
+        for key, value in stored.items():
+            if key in defaults and type(value) is type(defaults[key]):
+                defaults[key] = value
+        return defaults
 
     @property
     def uv(self) -> envs.Uv:
