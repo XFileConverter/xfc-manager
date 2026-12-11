@@ -37,12 +37,14 @@ def init_root(
     for d in LAYOUT:
         (root.path / d).mkdir(exist_ok=True)
 
-    envs.copy_uv_into(root, uv)
+    uv_exe = envs.copy_uv_into(root, uv)
     with ManagerLock(root):
         state = InstalledState.load(root)
+        if not state.uv:  # a newer one from the registry replaces it below
+            state.uv = runtime.uv_version(uv_exe)
         if not state.runtime:
             state.runtime = envs.Uv(root).install_runtime()
-            state.save(root)
+        state.save(root)
 
     manager = manager_factory(root)
     if registry:
