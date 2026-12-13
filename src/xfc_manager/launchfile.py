@@ -180,6 +180,10 @@ def cmd_text(entry_id: str, resume_at: int | None = None) -> str:
     ``resume_at`` is for replacing an older file that's still running: the offset where that cmd
     will go on reading. An ``exit /b %ERRORLEVEL%`` line is
     placed exactly there (the normal path jumps over it).
+
+    Paths (the root may be ``C:\\Program Files (x86)\\...`` or contain ``&``) are expanded
+    only inside double quotes and never inside a ``( )`` block, where an unquoted ``)`` would
+    end the block early.
     """
     exit_line = "exit /b %ERRORLEVEL%\r\n"  # read (and expanded) only after Python exited
     pad = ""
@@ -202,8 +206,10 @@ def cmd_text(entry_id: str, resume_at: int | None = None) -> str:
         'set "XFC_ROOT=%~dp0"\r\n'
         'set "XFC_ROOT=%XFC_ROOT:~0,-1%"\r\n'
         'set "XFC_PTR=%XFC_ROOT%\\state\\launch.ptr"\r\n'
-        'if not exist "%XFC_PTR%" (echo xfc: %XFC_PTR% is missing. See "Repairing a folder" in'
-        f" {DOCS} 1>&2& exit /b 1)\r\n"
+        'if exist "%XFC_PTR%" goto ptr_ok\r\n'
+        f'1>&2 echo xfc: "%XFC_PTR%" is missing. See "Repairing a folder" in {DOCS}\r\n'
+        "exit /b 1\r\n"
+        ":ptr_ok\r\n"
         '< "%XFC_PTR%" (set /p "XFC_PY=" & set /p "XFC_PY=" & set /p "XFC_CORE=" '
         '& set /p "XFC_MGR=")\r\n'
         + "".join(fix)

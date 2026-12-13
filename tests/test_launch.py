@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -230,6 +231,32 @@ def test_pointer_follows_the_state(env: LaunchEnv) -> None:
     assert "modules/xfc/core/0.3.1/src" in env.root.launch_file.read_text()
     env.manager().rollback("xfc.core")
     assert "modules/xfc/core/0.3.0/src" in env.root.launch_file.read_text()
+
+
+def test_cmd_paths_quoted_outside_blocks() -> None:
+    """A root like ``C:\\Program Files (x86)\\xfc`` or ``C:\\a&b``: every path expansion is
+    quoted and outside a ``( )`` block (an unquoted ``)`` there ends the block early)."""
+    text = launchfile.cmd_text("entry.demo")
+    found = 0
+    for line in text.split("\r\n"):
+        quoted, depth, i = False, 0, 0
+        while i < len(line):
+            c = line[i]
+            if c == '"':
+                quoted = not quoted
+            elif not quoted and c == "(":
+                depth += 1
+            elif not quoted and c == ")":
+                depth -= 1
+            elif c == "%" and re.match(r"%(~dp0|XFC_\w+)", line[i:]):
+                found += 1
+                assert quoted and depth == 0, f"unquoted or in a block: {line!r}"
+                i = line.index("%", i + 1) if line[i + 1] != "~" else i + 4
+            i += 1
+        assert not quoted and depth == 0, line
+    assert found >= 15
+    # the exit after Python stays on its line (cmd.exe re-reads the file by offset)
+    assert text.endswith("-- entry.demo %* & call exit /b %%ERRORLEVEL%%\r\n")
 
 
 PHASE2_CMD = (
