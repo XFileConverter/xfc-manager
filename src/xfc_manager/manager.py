@@ -238,11 +238,31 @@ class Manager:
     # ---- planning -----------------------------------------------------------------------
 
     def plan_install(self, specs: Iterable[str]) -> Plan:
+        """The changes that installing ``specs`` needs. A named module that is already
+        installed (perhaps only as a dependency) is marked as asked for right away, also when
+        nothing changes, so uninstalling what needed it doesn't remove it."""
         wanted = dict(parse_spec(s) for s in specs)
         state = self.state()
-        return Resolver(self.catalog(), self._installed(state), self._context(state)).resolve(
+        plan = Resolver(self.catalog(), self._installed(state), self._context(state)).resolve(
             install=wanted
         )
+        self._mark_requested([mid for mid in wanted if plan.get(mid) is None])
+        return plan
+
+    def _mark_requested(self, ids: list[str]) -> None:
+        with self.lock:
+            state = self.state()
+            todo = [
+                mid
+                for mid in ids
+                if mid in state.modules
+                and state.modules[mid].active is not None
+                and not state.modules[mid].requested
+            ]
+            for mid in todo:
+                state.modules[mid].requested = True
+            if todo:
+                state.save(self.root)
 
     def plan_update(self, ids: Iterable[str] | None = None) -> Plan:
         """Updates of modules and of the runtime components (``runtime.uv``,

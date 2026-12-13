@@ -432,3 +432,16 @@ def test_pin_only_the_active_version(env: Env) -> None:
     assert m.pin("conv.a") == "1.0.0"
     with pytest.raises(ManagerError, match="unpin it, install"):
         m.pin("conv.a", "2.0.0")
+
+
+def test_installing_a_dependency_marks_it_requested(env: Env) -> None:
+    env.reg.publish("fmt.raster", "1.0.0")
+    env.reg.publish("conv.a", "1.0.0", requires={"fmt.raster": ">=1"})
+    m = env.manager()
+    m.install(["conv.a"])
+    assert not env.state().modules["fmt.raster"].requested
+    plan, _, _ = env.manager().install(["fmt.raster"])  # already there: nothing to change
+    assert not plan.changes
+    assert env.state().modules["fmt.raster"].requested
+    assert env.manager().uninstall(["conv.a"]) == ["conv.a"]  # fmt.raster stays
+    assert env.active() == {"fmt.raster": "1.0.0"}
