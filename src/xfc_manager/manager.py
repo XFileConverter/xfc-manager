@@ -40,6 +40,7 @@ from .state import InstalledState, ManagerLock, ModuleState, VersionRecord, now
 
 log = logging.getLogger("xfc.manager")
 
+CHECK_TIMEOUT = 300  # seconds for the import check of a staged version
 LIVE_KINDS = ("converter", "format", "library")  # safe to activate while instances run
 StageProgress = Callable[[str, str, float | None], None]  # (module id, stage, fraction)
 
@@ -467,7 +468,14 @@ class Manager:
                 cmd[4] = str(module_dir / "src")
             env = {**os.environ, "XFC_ROOT": str(self.root.path), "XFC_SNAPSHOT": str(snap_file)}
             env.pop("PYTHONPATH", None)
-            proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=300)
+            try:
+                proc = subprocess.run(
+                    cmd, env=env, capture_output=True, text=True, timeout=CHECK_TIMEOUT
+                )
+            except subprocess.TimeoutExpired:
+                raise ManagerError(
+                    f"{mid}@{version} doesn't start: no answer within {CHECK_TIMEOUT} s"
+                ) from None
             if proc.returncode != 0:
                 detail = (proc.stderr or proc.stdout).strip().splitlines()[-3:]
                 raise ManagerError(f"{mid}@{version} doesn't start: " + " / ".join(detail))

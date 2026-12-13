@@ -368,3 +368,18 @@ def test_default_token_only_goes_to_github(env: Env, monkeypatch: pytest.MonkeyP
     assert staged.staged == ["conv.a@1.0.0"], staged.failed
     assert not env.server.requests("/elsewhere/module.zip")
     assert all("authorization" not in r.headers for r in env.server.log)
+
+
+def test_check_timeout_fails_the_stage(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    env.reg.publish("conv.a", "1.0.0")
+    real_run = subprocess.run
+
+    def run(cmd, *a, **kw):  # type: ignore[no-untyped-def]
+        if "check" in cmd:
+            raise subprocess.TimeoutExpired(cmd, kw.get("timeout", 0))
+        return real_run(cmd, *a, **kw)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    _, staged, activated = env.manager().install(["conv.a"])
+    assert "no answer" in staged.failed["conv.a"] and not activated.activated
+    assert not env.root.module_dir("conv.a", "1.0.0").exists()

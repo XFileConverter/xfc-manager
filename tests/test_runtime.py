@@ -334,3 +334,32 @@ def test_repair_drops_vanished_staged_runtime(env: LaunchEnv) -> None:
         "dropped the unfinished staged runtime.uv",
     ]
     assert env.state().runtime_staged == {}
+
+
+@pytest.mark.skipif(not POSIX, reason="fake runtimes are symlinks to the test's Python")
+def test_python_probe_timeout_fails_the_stage(
+    env: LaunchEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import subprocess
+
+    _fake_runtime(env.root, "3.13.1")
+    st = env.state()
+    st.runtime = "3.13.1"
+    st.save(env.root)
+    env.reg.runtime = {"python": {"minor": "3.13"}}
+    env.reg.serve()
+    monkeypatch.setattr(runtime, "newest_python", lambda uv, minor: "3.13.50")
+    monkeypatch.setattr(
+        envs.Uv, "install_runtime", lambda self, v: _fake_runtime(env.root, v) and v
+    )
+    real_run = subprocess.run
+
+    def run(cmd, *a, **kw):  # type: ignore[no-untyped-def]
+        if any("import ssl" in str(c) for c in cmd):
+            raise subprocess.TimeoutExpired(cmd, kw.get("timeout", 0))
+        return real_run(cmd, *a, **kw)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    _, staged, activated = env.manager().update(["runtime.python"])
+    assert "no answer" in staged.failed["runtime.python"]
+    assert env.state().runtime_staged == {}

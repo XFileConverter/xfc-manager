@@ -285,12 +285,15 @@ def stage(root: Root, http: Http, uv: Any, change: RuntimeChange) -> list[str]:
         python = python_in(root.runtime_dir_for(version))
         if python is None:
             raise EnvError(f"Python {version} has no executable")
-        probe = subprocess.run(
-            [str(python), "-I", "-c", "import ssl, sqlite3, zlib, ctypes"],
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
+        try:
+            probe = subprocess.run(
+                [str(python), "-I", "-c", "import ssl, sqlite3, zlib, ctypes"],
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+        except subprocess.TimeoutExpired:
+            raise EnvError(f"Python {version} doesn't work: no answer within 120 s") from None
         if probe.returncode != 0:
             raise EnvError(f"Python {version} doesn't work: {probe.stderr.strip()[-300:]}")
         return []
