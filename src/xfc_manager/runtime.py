@@ -329,15 +329,19 @@ def _swap(staged: Path, dest: Path) -> None:
 def activate(root: Root, state: Any, component: str) -> str:
     """Switch to the staged ``component`` (``uv``, ``python`` or ``stub``); returns its version.
     The caller holds the manager lock, checks for other instances, and saves the state."""
-    version = state.runtime_staged.pop(component)
+    # the staged record goes only once the switch worked (or there is nothing to switch to):
+    # if a swap fails, it stays staged, and gc keeps its files
+    version = state.runtime_staged[component]
     if component == "uv":
         staged = staged_file(root, "uv", version)
         if not staged.exists():
+            state.runtime_staged.pop(component)
             raise ManagerError(f"the staged uv {version} is gone")
         _swap(staged, root.runtime_dir / UV_EXE)
         state.uv = version
     elif component == "python":
         if python_in(root.runtime_dir_for(version)) is None:
+            state.runtime_staged.pop(component)
             raise ManagerError(f"the staged Python {version} is gone")
         state.runtime = version
     elif component == "stub":
@@ -347,7 +351,9 @@ def activate(root: Root, state: Any, component: str) -> str:
                 _swap(staged, root.runtime_dir / f"{name}.exe")
         state.stub = version
     else:
+        state.runtime_staged.pop(component)
         raise ManagerError(f"unknown runtime component {component}")
+    state.runtime_staged.pop(component)
     return version
 
 

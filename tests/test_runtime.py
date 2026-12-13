@@ -363,3 +363,23 @@ def test_python_probe_timeout_fails_the_stage(
     _, staged, activated = env.manager().update(["runtime.python"])
     assert "no answer" in staged.failed["runtime.python"]
     assert env.state().runtime_staged == {}
+
+
+def test_failed_swap_keeps_the_staged_record(
+    root: Root, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    st = InstalledState(runtime_staged={"uv": "0.99.0"})
+    root.runtime_dir.mkdir(parents=True, exist_ok=True)
+    runtime.staged_file(root, "uv", "0.99.0").write_bytes(b"uv")
+
+    def swap(staged: Path, dest: Path) -> None:
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(runtime, "_swap", swap)
+    with pytest.raises(PermissionError):
+        runtime.activate(root, st, "uv")
+    assert st.runtime_staged == {"uv": "0.99.0"} and st.uv is None
+    assert runtime.staged_file(root, "uv", "0.99.0").exists()
+    monkeypatch.undo()
+    assert runtime.activate(root, st, "uv") == "0.99.0"
+    assert st.runtime_staged == {} and st.uv == "0.99.0"
