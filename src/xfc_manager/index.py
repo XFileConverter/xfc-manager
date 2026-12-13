@@ -35,6 +35,7 @@ INDEX_SCHEMA = 1
 GITHUB_API = "https://api.github.com"
 REQUIRED_ASSETS = ("module.zip", "xfc-manifest.json")
 RELEASES_PER_REPO = 10
+MALFORMED = (KeyError, TypeError, ValueError, AttributeError)  # JSON of an unexpected shape
 GITHUB_HOSTS = ("github.com", "api.github.com", "objects.githubusercontent.com")
 
 
@@ -163,12 +164,16 @@ def load_catalog(
             ok += 1
         except (NetworkError, SourceError) as e:
             cat.warnings.append(f"registry {reg.name}: {e}")
+        except MALFORMED as e:  # one broken source must not break every command
+            cat.warnings.append(f"registry {reg.name}: malformed index: {e!r}")
     for mod in sources.modules:
         try:
             _load_module_source(cat, mod, http, root, github_api, default_token)
             ok += 1
         except (NetworkError, SourceError) as e:
             cat.warnings.append(f"{mod.id} from {mod.repo}: {e}")
+        except MALFORMED as e:
+            cat.warnings.append(f"{mod.id} from {mod.repo}: unexpected answer: {e!r}")
     if ok == 0:
         raise NetworkError("no module source could be read: " + "; ".join(cat.warnings))
     return cat
@@ -182,12 +187,19 @@ def _load_registry(
     if resp.stale:
         cat.stale.append(reg.label)
     data = resp.json()
-    if not isinstance(data, dict) or data.get("schema") != INDEX_SCHEMA:
+    if not isinstance(data, dict):
+        raise SourceError(f"{reg.index}: not a registry index (a JSON {type(data).__name__})")
+    if data.get("schema") != INDEX_SCHEMA:
         raise SourceError(f"{reg.index}: unsupported index schema {data.get('schema')!r}")
-    for module_id, raw in sorted((data.get("modules") or {}).items()):
+    modules = data.get("modules") or {}
+    if not isinstance(modules, dict):
+        raise SourceError(f"{reg.index}: 'modules' is not an object")
+    for module_id, raw in sorted(modules.items()):
         try:
+            if not isinstance(raw, dict):
+                raise TypeError(f"a JSON {type(raw).__name__}, not an object")
             entry = _entry_from_index(module_id, raw, reg)
-        except (KeyError, TypeError, ValueError) as e:
+        except (KeyError, TypeError, ValueError, AttributeError) as e:
             cat.warnings.append(f"registry {reg.name}: bad entry {module_id}: {e}")
             continue
         old = cat.modules.get(module_id)
@@ -202,9 +214,13 @@ def _load_registry(
         cat.modules[module_id] = entry
     if reg.name == OFFICIAL and isinstance(data.get("runtime"), dict):
         cat.runtime = data["runtime"]
-    for fid, f in (data.get("formats") or {}).items():
-        cat.formats.setdefault(fid, f)
-    cat.conversions += [c for c in data.get("conversions") or [] if isinstance(c, dict)]
+    formats = data.get("formats")
+    if isinstance(formats, dict):
+        for fid, f in formats.items():
+            cat.formats.setdefault(fid, f)
+    conversions = data.get("conversions")
+    if isinstance(conversions, list):
+        cat.conversions += [c for c in conversions if isinstance(c, dict)]
 
 
 def _entry_from_index(module_id: str, raw: dict[str, Any], reg: RegistrySource) -> ModuleEntry:
@@ -281,7 +297,11 @@ def _load_module_source(
         channel=mod.channel,
     )
     for rel in releases:
-        r = _release_from_github(mod, rel, http, token)
+        try:
+            r = _release_from_github(mod, rel, http, token)
+        except MALFORMED as e:
+            cat.warnings.append(f"{mod.id} from {mod.repo}: skipped a malformed release: {e!r}")
+            continue
         if r is not None:
             entry.releases.append(r)
     entry.releases.sort(key=lambda r: r.version, reverse=True)

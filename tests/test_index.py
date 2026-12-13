@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -155,3 +156,39 @@ def test_bad_manifest_and_offline(server: Server, root: Root, tmp_path: Path) ->
     assert cat.stale == ["registry:official"]
     with pytest.raises(NetworkError, match="no module source"):
         load_catalog(sources, Http(tmp_path / "empty", retries=0), root)
+
+
+def test_malformed_custom_registry_is_only_a_warning(
+    server: Server, root: Root, tmp_path: Path
+) -> None:
+    official = FakeRegistry(server)
+    official.publish("conv.a", "1.0.0")
+    index = json.loads(server.routes["/official/index.json"].body)
+    index["modules"]["conv.bad"] = ["not", "an", "object"]
+    server.add("/official/index.json", index)
+    server.add("/list/index.json", [1, 2])
+    server.add("/odd/index.json", {"schema": 1, "modules": {}, "formats": [], "conversions": 3})
+    server.add("/mods/index.json", {"schema": 1, "modules": ["conv.x"]})
+    sources = Sources.load(root, official.index_url)
+    for i, name in enumerate(("list", "odd", "mods")):
+        sources.add_registry(RegistrySource(name, f"{server.url}/{name}/index.json", i + 1))
+    cat = load_catalog(sources, http(tmp_path), root)
+    assert sorted(cat.modules) == ["conv.a"]
+    text = "\n".join(cat.warnings)
+    assert "registry list:" in text and "a JSON list" in text
+    assert "registry mods:" in text and "'modules' is not an object" in text
+    assert "bad entry conv.bad" in text
+    assert "registry odd" not in text  # odd but harmless sections are ignored
+
+
+def test_malformed_github_release_is_skipped(server: Server, root: Root, tmp_path: Path) -> None:
+    gh = FakeGitHub(server)
+    gh.publish("me/xfc-conv-q", "conv.q", "1.0.0")
+    gh.publish("me/xfc-conv-q", "conv.q", "1.1.0")
+    del gh.releases["me/xfc-conv-q"][0]["assets"][0]["browser_download_url"]
+    server.add("/api/repos/me/xfc-conv-q/releases", gh.releases["me/xfc-conv-q"])
+    sources = Sources.load(root, "http://127.0.0.1:1/none.json")
+    sources.add_module(ModuleSource("conv.q", "me/xfc-conv-q"))
+    cat = load_catalog(sources, http(tmp_path), root, github_api=gh.api)
+    assert [str(r.version) for r in cat.modules["conv.q"].releases] == ["1.0.0"]
+    assert any("malformed release" in w for w in cat.warnings)
