@@ -365,9 +365,7 @@ def test_python_probe_timeout_fails_the_stage(
     assert env.state().runtime_staged == {}
 
 
-def test_failed_swap_keeps_the_staged_record(
-    root: Root, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_failed_swap_keeps_the_staged_record(root: Root, monkeypatch: pytest.MonkeyPatch) -> None:
     st = InstalledState(runtime_staged={"uv": "0.99.0"})
     root.runtime_dir.mkdir(parents=True, exist_ok=True)
     runtime.staged_file(root, "uv", "0.99.0").write_bytes(b"uv")
