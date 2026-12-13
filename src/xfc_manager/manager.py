@@ -730,12 +730,25 @@ class Manager:
             return prev.version
 
     def pin(self, module_id: str, version: str | None = None) -> str:
+        """Hold ``module_id`` at its active version. ``version``, if given, must be the active
+        one: to hold another version, install it first (``install id@VERSION``)."""
         with self.lock:
             state = self.state()
             m = state.modules.get(module_id)
             if m is None or m.active is None:
                 raise ManagerError(f"{module_id} is not installed")
-            m.pinned = version or m.active.version
+            if version:
+                try:
+                    wanted = Version.parse(version)
+                except VersionError:
+                    raise ManagerError(f"{version!r} is not a version") from None
+                if wanted != Version.parse(m.active.version):
+                    first = "unpin it, " if m.pinned else ""
+                    raise ManagerError(
+                        f"{module_id} {m.active.version} is active, not {version}: {first}"
+                        f"install {module_id}@{version} first, then pin it"
+                    )
+            m.pinned = m.active.version
             state.save(self.root)
             return m.pinned
 

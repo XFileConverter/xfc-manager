@@ -417,3 +417,18 @@ def test_rollback_checks_requirements_and_drops_staged(env: Env) -> None:
     result = env.manager().activate()
     assert result.activated == [] and "pinned" in result.deferred["conv.a"]
     assert env.active()["conv.a"] == "1.0.0"
+
+
+def test_pin_only_the_active_version(env: Env) -> None:
+    env.reg.publish("conv.a", "1.0.0")
+    m = env.manager()
+    m.install(["conv.a"])
+    with pytest.raises(ManagerError, match=r"install conv.a@2.0.0 first"):
+        m.pin("conv.a", "2.0.0")
+    with pytest.raises(ManagerError, match="not a version"):
+        m.pin("conv.a", "latest")
+    assert env.state().modules["conv.a"].pinned is None
+    assert m.pin("conv.a", "1.0.0") == "1.0.0"
+    assert m.pin("conv.a") == "1.0.0"
+    with pytest.raises(ManagerError, match="unpin it, install"):
+        m.pin("conv.a", "2.0.0")

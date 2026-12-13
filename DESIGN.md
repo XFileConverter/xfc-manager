@@ -77,7 +77,7 @@ m.activate(ids | "all", live_ok=False) -> ActivateResult    # activated vs defer
 m.install(ids, progress=None)   # = plan_install + stage + activate
 m.uninstall(ids, purge=False, force=False)
 m.rollback(id)
-m.pin(id, version=None) / m.unpin(id)
+m.pin(id, version=None) / m.unpin(id)  # pins the active version; another version is refused
 m.link(path) / m.unlink(id)
 m.verify() -> list[Problem]     # sha256 of installed zips, venv present, manifests load
 m.repair()                      # incomplete dirs, stale root path, missing venvs
@@ -165,7 +165,7 @@ number stays 1, because the change only adds fields.
 }
 ```
 
-- `pinned`: `null`, or the version string the module is held at.
+- `pinned`: `null`, or the version string the module is held at (always its active version).
 - `channel`: `stable`, or `beta` (pre-releases allowed).
 - Every write is read-modify-write under `state/manager.lock`, then `atomic_write`.
 
