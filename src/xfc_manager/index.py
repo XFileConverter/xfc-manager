@@ -191,9 +191,11 @@ def _load_registry(
             cat.warnings.append(f"registry {reg.name}: bad entry {module_id}: {e}")
             continue
         old = cat.modules.get(module_id)
-        if old is not None and reg.name != OFFICIAL and _protected(module_id, old.kind):
+        # checked even when no earlier registry has the id (the official index may be down)
+        kinds = {entry.kind, old.kind if old else "", kind_of_id(module_id) or ""}
+        if reg.name != OFFICIAL and any(_protected(module_id, k) for k in kinds):
             cat.warnings.append(
-                f"registry {reg.name} may not replace {module_id} (only the official registry, "
+                f"registry {reg.name} may not provide {module_id} (only the official registry, "
                 "or a [[module]] source with confirm_core_override = true)"
             )
             continue

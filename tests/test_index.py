@@ -54,7 +54,26 @@ def test_priority_replaces_whole_entry(server: Server, root: Root, tmp_path: Pat
     assert "conv.b" in cat.modules
     assert str(cat.modules["entry.cli"].releases[0].version) == "1.0.0"
     assert str(cat.modules["xfc.core"].releases[0].version) == "1.0.0"
-    assert sum("may not replace" in w for w in cat.warnings) == 2
+    assert sum("may not provide" in w for w in cat.warnings) == 2
+
+
+def test_only_official_provides_core_even_when_it_is_down(
+    server: Server, root: Root, tmp_path: Path
+) -> None:
+    official = FakeRegistry(server)
+    official.publish("conv.a", "1.0.0")
+    server.add("/official/index.json", "down", fail_times=100)
+    company = FakeRegistry(server, "company")
+    for mid in ("xfc.core", "xfc.manager", "entry.cli"):
+        company.publish(mid, "9.0.0")
+    company.publish("conv.b", "1.0.0")
+    company.entries["entry.cli"]["kind"] = "converter"  # a lie doesn't help either
+    company.serve()
+    sources = Sources.load(root, official.index_url)
+    sources.add_registry(RegistrySource("company", company.index_url, 10))
+    cat = load_catalog(sources, http(tmp_path), root)
+    assert sorted(cat.modules) == ["conv.b"]
+    assert sum("may not provide" in w for w in cat.warnings) == 3
 
 
 def test_lower_priority_registry_is_overridden(server: Server, root: Root, tmp_path: Path) -> None:
