@@ -397,6 +397,12 @@ class Manager:
             for r in (current.active, current.previous, current.staged)
         )
         token = self._download_token(rel)
+        # a dir nothing points to any more, but that a running instance still uses (gc keeps
+        # it): never delete or rewrite it under that instance
+        if not referenced and dest.is_dir():
+            referenced = any(
+                inst.versions.get(mid) == str(rel.version) for inst in live_instances(self.root)
+            )
 
         if referenced and dest.is_dir() and not fetch.is_incomplete(dest):
             path = None  # the version dir is still there (e.g. the previous version): reuse it

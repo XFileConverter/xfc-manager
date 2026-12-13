@@ -445,3 +445,26 @@ def test_installing_a_dependency_marks_it_requested(env: Env) -> None:
     assert env.state().modules["fmt.raster"].requested
     assert env.manager().uninstall(["conv.a"]) == ["conv.a"]  # fmt.raster stays
     assert env.active() == {"fmt.raster": "1.0.0"}
+
+
+def test_stage_keeps_a_dir_a_running_instance_uses(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from xfc_manager import manager as manager_mod
+
+    env.reg.publish("conv.a", "1.0.0")
+    env.manager().install(["conv.a"])
+    for v in ("1.1.0", "1.2.0"):
+        env.reg.publish("conv.a", v)
+        env.manager().update()
+    old = env.root.module_dir("conv.a", "1.0.0")  # not referenced any more, not yet gc'd
+    (old / "in-use").write_text("x")
+    running = SimpleNamespace(versions={"conv.a": "1.0.0"}, python=None)
+    monkeypatch.setattr(manager_mod, "live_instances", lambda root: [running])
+    n = len(env.server.requests("/official/dl/conv.a/1.0.0/module.zip"))
+    _, staged, activated = env.manager().install(["conv.a@1.0.0"])
+    assert staged.staged == ["conv.a@1.0.0"], staged.failed
+    assert (old / "in-use").exists()  # reused, not deleted and unpacked again
+    assert len(env.server.requests("/official/dl/conv.a/1.0.0/module.zip")) == n
