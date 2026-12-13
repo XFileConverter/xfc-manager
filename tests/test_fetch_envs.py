@@ -198,3 +198,33 @@ def test_install_runtime_skips_minor_version_link(
     assert envs.Uv(root, Path("uv")).install_runtime("3.13") == "3.13.18"
     assert root.runtime_dir_for("3.13.18").is_dir()
     assert envs._full_version("3.13") is None and envs._full_version("x") is None
+
+
+def test_attestation_command(
+    server: Server, root: Root, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import subprocess
+
+    reg = FakeRegistry(server)
+    reg.publish("conv.a", "1.0.0")
+    rel = release_of(server, root, tmp_path, reg, "conv.a")
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, **kw):  # type: ignore[no-untyped-def]
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(fetch.shutil, "which", lambda name: "/usr/bin/gh")
+    monkeypatch.setattr(fetch.subprocess, "run", fake_run)
+    fetch.verify_attestation(tmp_path / "m.zip", rel)
+    # gh rejects --owner together with --repo
+    assert calls == [
+        ["/usr/bin/gh", "attestation", "verify", str(tmp_path / "m.zip"), "--repo", rel.repo]
+    ]
+
+    def slow_run(cmd, **kw):  # type: ignore[no-untyped-def]
+        raise subprocess.TimeoutExpired(cmd, kw.get("timeout", 0))
+
+    monkeypatch.setattr(fetch.subprocess, "run", slow_run)
+    with pytest.raises(IntegrityError, match="timed out"):
+        fetch.verify_attestation(tmp_path / "m.zip", rel)

@@ -79,20 +79,23 @@ def download(
 
 
 def verify_attestation(path: Path, release: Release) -> None:
-    """``gh attestation verify`` for the repo's owner. Raises if it fails or ``gh`` is missing."""
+    """``gh attestation verify --repo <owner/name>``. Raises if it fails or ``gh`` is missing.
+    (``gh`` refuses ``--owner`` together with ``--repo``; ``--repo`` is the narrower check.)"""
     gh = shutil.which("gh")
     if gh is None:
         raise ManagerError(
             "verify_attestations is on, but the gh CLI is not on the PATH "
             "(install it, or: xfc config set xfc.manager verify_attestations false)"
         )
-    owner = release.repo.split("/", 1)[0]
-    proc = subprocess.run(
-        [gh, "attestation", "verify", str(path), "--repo", release.repo, "--owner", owner],
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
+    try:
+        proc = subprocess.run(
+            [gh, "attestation", "verify", str(path), "--repo", release.repo],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except subprocess.TimeoutExpired:
+        raise IntegrityError(f"{release.ref}: attestation check timed out") from None
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout).strip().splitlines()[-1:] or ["failed"]
         raise IntegrityError(f"{release.ref}: attestation check failed: {detail[0]}")
