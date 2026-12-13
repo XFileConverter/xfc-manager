@@ -383,3 +383,37 @@ def test_check_timeout_fails_the_stage(env: Env, monkeypatch: pytest.MonkeyPatch
     _, staged, activated = env.manager().install(["conv.a"])
     assert "no answer" in staged.failed["conv.a"] and not activated.activated
     assert not env.root.module_dir("conv.a", "1.0.0").exists()
+
+
+def test_rollback_checks_requirements_and_drops_staged(env: Env) -> None:
+    env.reg.publish("fmt.raster", "1.0.0")
+    m = env.manager()
+    m.install(["fmt.raster"])
+    env.reg.publish("fmt.raster", "2.0.0")
+    env.manager().update()
+    env.reg.publish("conv.b", "1.0.0", requires={"fmt.raster": ">=2"})
+    env.manager().install(["conv.b"])
+    with pytest.raises(ManagerError, match="conv.b 1.0.0 requires fmt.raster"):
+        env.manager().rollback("fmt.raster")
+    assert env.active()["fmt.raster"] == "2.0.0"
+
+    # a staged update doesn't come back after a rollback (the launcher activates staged ones)
+    env.reg.publish("conv.a", "1.0.0")
+    env.manager().install(["conv.a"])
+    env.reg.publish("conv.a", "2.0.0")
+    env.manager().update(["conv.a"])
+    env.reg.publish("conv.a", "3.0.0")
+    m = env.manager()
+    assert m.stage(m.plan_update(["conv.a"])).staged == ["conv.a@3.0.0"]
+    assert m.rollback("conv.a") == "1.0.0"
+    st = env.state().modules["conv.a"]
+    assert st.staged is None and st.pinned == "1.0.0"
+    assert env.manager().activate().activated == []
+    assert env.active()["conv.a"] == "1.0.0"
+    # activate also leaves a staged version of a pinned module alone
+    st = env.state()
+    st.modules["conv.a"].staged = st.modules["conv.a"].previous
+    st.save(env.root)
+    result = env.manager().activate()
+    assert result.activated == [] and "pinned" in result.deferred["conv.a"]
+    assert env.active()["conv.a"] == "1.0.0"

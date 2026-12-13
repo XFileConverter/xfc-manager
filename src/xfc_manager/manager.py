@@ -512,6 +512,11 @@ class Manager:
             if ids is not None:
                 ids = set(ids)
                 wanted = [mid for mid in wanted if mid in ids]
+            for mid in list(wanted):
+                m = state.modules[mid]
+                if m.pinned and m.staged is not None and m.staged.version != m.pinned:
+                    wanted.remove(mid)
+                    result.deferred[mid] = f"pinned at {m.pinned} (unpin it to update)"
             others = others_running(self.root)
             kinds = {mid: self._kind(mid, state.modules[mid].staged) for mid in wanted}
             for mid in wanted:
@@ -706,6 +711,11 @@ class Manager:
             prev_dir = self._dir(module_id, prev)
             if not prev_dir.is_dir() or fetch.is_incomplete(prev_dir):
                 raise ManagerError(f"the previous version's files ({prev_dir}) are gone")
+            after = {mid: o.active for mid, o in state.modules.items()}
+            after[module_id] = prev
+            problem = self._unmet(module_id, after, state)
+            if problem:
+                raise ManagerError(f"can't roll back {module_id} to {prev.version}: {problem}")
             if self._kind(module_id, m.active) not in LIVE_KINDS and others_running(self.root):
                 raise BusyError(f"close the other XFileConverter windows to roll back {module_id}")
             backup = self.root.config_backup_dir / f"{module_id}@{prev.version}.toml"
@@ -713,6 +723,7 @@ class Manager:
                 shutil.copy2(backup, self.root.config_file(module_id))
             prev.activated_at = None  # a rollback is no new update to offer a rollback for
             m.active, m.previous = prev, m.active
+            m.staged = None  # a staged update would undo the rollback at the next start
             m.pinned = prev.version
             state.save(self.root)
             self._after_activation(state, [module_id])

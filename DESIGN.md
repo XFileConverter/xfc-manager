@@ -222,7 +222,9 @@ modules in the same plan that don't depend on it carry on.
   lists them. Before activating, the config backup is written (M8).
 - **rollback(id):** `previous` → `active` (the version dir is still there), the config backup
   is restored, and the rolled-back version becomes `pinned` so the next update doesn't bring it
-  straight back (`unpin` undoes that).
+  straight back (`unpin` undoes that). A staged version of the module is dropped, and `activate`
+  never activates a staged version of a pinned module that differs from the pin. A rollback is
+  refused when a requirement would no longer hold (it names the dependants), like `activate`.
 - **gc:** deletes version dirs that aren't active, staged or previous for any module and that no
   live instance uses. Also deletes incomplete dirs, downloads no installed version uses, and runs
   `uv cache prune`. On Windows a dir that's still in use is skipped and retried next time.
