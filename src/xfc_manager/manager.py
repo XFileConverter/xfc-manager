@@ -33,7 +33,7 @@ from xfc_core.versions import SpecifierSet, Version
 from . import envs, fetch, runtime
 from .errors import BusyError, EnvError, ManagerError, NetworkError, ResolveError
 from .http import Http
-from .index import GITHUB_API, ModuleEntry, RemoteCatalog, load_catalog
+from .index import GITHUB_API, ModuleEntry, Release, RemoteCatalog, _is_github, load_catalog
 from .resolver import Change, Context, Installed, Plan, Resolver
 from .sources import CORE_IDS, Sources, resolve_token
 from .state import InstalledState, ManagerLock, ModuleState, VersionRecord, now
@@ -375,7 +375,7 @@ class Manager:
             r is not None and not r.is_link and r.version == str(rel.version)
             for r in (current.active, current.previous, current.staged)
         )
-        token = resolve_token(rel.token_ref, self.root) or self._default_token()
+        token = self._download_token(rel)
 
         if referenced and dest.is_dir() and not fetch.is_incomplete(dest):
             path = None  # the version dir is still there (e.g. the previous version): reuse it
@@ -419,6 +419,18 @@ class Manager:
             installed_at=now(),
         )
         return rec, warnings
+
+    def _download_token(self, rel: Release) -> str | None:
+        """The source's own token, else the default GitHub token, but that only for a GitHub
+        URL (or the configured GitHub API): any registry index can set ``api_url``."""
+        token = resolve_token(rel.token_ref, self.root)
+        if token:
+            return token
+        url = rel.zip.api_url
+        api = self.github_api.rstrip("/") + "/"
+        if url and (_is_github(url) or url.startswith(api)):
+            return self._default_token()
+        return None
 
     def _trial_snapshot(
         self, state: InstalledState, staged_now: dict[str, VersionRecord]

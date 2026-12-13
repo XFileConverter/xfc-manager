@@ -352,3 +352,19 @@ def test_integrity_of_wrong_archive(env: Env) -> None:
     assert pub.version == "1.0.0"
     with pytest.raises(IntegrityError):
         raise IntegrityError("sanity")
+
+
+def test_default_token_only_goes_to_github(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    pub = env.reg.publish("conv.a", "1.0.0")
+    # a registry index may point api_url anywhere: the default GitHub token must not go there
+    env.server.add("/elsewhere/module.zip", pub.zip, etag=False)
+    asset = env.reg.entries["conv.a"]["releases"][0]["assets"]["module.zip"]
+    asset["api_url"] = env.server.url + "/elsewhere/module.zip"
+    env.reg.serve()
+    monkeypatch.setenv("XFC_TEST_TOKEN", "default-secret")
+    cfg = env.root.config_file("xfc.manager")
+    cfg.write_text(cfg.read_text() + 'github_token = "env:XFC_TEST_TOKEN"\n')
+    _, staged, _ = env.manager().install(["conv.a"])
+    assert staged.staged == ["conv.a@1.0.0"], staged.failed
+    assert not env.server.requests("/elsewhere/module.zip")
+    assert all("authorization" not in r.headers for r in env.server.log)
