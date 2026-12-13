@@ -23,6 +23,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from http.client import HTTPException
 from pathlib import Path
 from typing import Any
 
@@ -101,14 +102,27 @@ class Http:
     def _open(self, req: urllib.request.Request):  # type: ignore[no-untyped-def]
         """Open with retries on connection errors and 5xx. HTTP errors < 500 are raised at
         once (as ``urllib.error.HTTPError``)."""
+        return self._attempt(req, read=False)
+
+    def _fetch(self, req: urllib.request.Request) -> tuple[Any, bytes]:
+        """Like ``_open``, and read the whole body in the same retried attempt. Returns the
+        (closed) response, for its status and headers, and the body."""
+        return self._attempt(req, read=True)
+
+    def _attempt(self, req: urllib.request.Request, read: bool):  # type: ignore[no-untyped-def]
         attempt = 0
         while True:
             try:
-                return self._opener.open(req, timeout=self.timeout)
+                resp = self._opener.open(req, timeout=self.timeout)
+                if not read:
+                    return resp
+                with resp:
+                    return resp, resp.read()
             except urllib.error.HTTPError as e:
                 if e.code < 500 or attempt >= self.retries:
                     raise
-            except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            # OSError covers URLError, timeouts and resets; HTTPException e.g. IncompleteRead
+            except (OSError, HTTPException) as e:
                 if attempt >= self.retries:
                     raise NetworkError(f"{req.full_url}: {_reason(e)}") from None
             attempt += 1
@@ -133,10 +147,9 @@ class Http:
                 extra["If-Modified-Since"] = meta["last_modified"]
         req = self._request(url, token, accept, extra)
         try:
-            with self._open(req) as resp:
-                body = resp.read()
-                headers = {k.lower(): v for k, v in resp.headers.items()}
-                status = resp.status
+            resp, body = self._fetch(req)
+            headers = {k.lower(): v for k, v in resp.headers.items()}
+            status = resp.status
         except urllib.error.HTTPError as e:
             if e.code == 304 and cached is not None:
                 body, meta = cached
@@ -199,7 +212,7 @@ class Http:
                         done += len(chunk)
                         if progress:
                             progress(done, total)
-            except (OSError, urllib.error.URLError, TimeoutError) as e:
+            except (OSError, HTTPException) as e:
                 raise NetworkError(f"{url}: download interrupted: {_reason(e)}") from None
         if total is not None and done != total:
             raise NetworkError(f"{url}: download incomplete ({done} of {total} bytes)")

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 from pathlib import Path
 
 import pytest
@@ -97,3 +98,46 @@ def test_download_and_resume(server: Server, tmp_path: Path) -> None:
     assert not part.exists()
     assert server.requests("/m.zip")[-1].headers["range"] == "bytes=10000-"
     assert seen[-1] == (len(data), len(data))
+
+
+class _BrokenBody:
+    """A response whose body breaks off while it's read."""
+
+    status = 200
+    headers = {"Content-Length": "100"}
+
+    def __init__(self, error: BaseException) -> None:
+        self.error = error
+
+    def read(self, n: int = -1) -> bytes:
+        raise self.error
+
+    def __enter__(self):  # type: ignore[no-untyped-def]
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        pass
+
+
+@pytest.mark.parametrize(
+    "error",
+    [http.client.IncompleteRead(b"x", 99), TimeoutError("timed out"), ConnectionResetError()],
+)
+def test_body_read_errors(server: Server, tmp_path: Path, error: BaseException) -> None:
+    server.add("/index.json", {"a": 1})
+    url = server.url + "/index.json"
+    h = client(tmp_path, retries=1)
+    h.get(url)
+    calls = []
+
+    def broken(req, timeout=None):  # type: ignore[no-untyped-def]
+        calls.append(req.full_url)
+        return _BrokenBody(error)
+
+    h._opener.open = broken  # type: ignore[method-assign]
+    resp = h.get(url)  # retried, then the cached copy
+    assert resp.stale and resp.json() == {"a": 1} and len(calls) == 2
+    with pytest.raises(NetworkError):
+        h.get(url, cache=False)
+    with pytest.raises(NetworkError, match="interrupted"):
+        h.download(url, tmp_path / "out.bin")
