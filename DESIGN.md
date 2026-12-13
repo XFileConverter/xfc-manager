@@ -130,8 +130,10 @@ token = "keyring:github-me"
 - **Registry indexes** are read in the existing `index.json` schema 1. Releases without all
   assets were already filtered out by the registry.
 - **`[[module]]` repos** are read with `GET /repos/{o}/{r}/releases?per_page=10`. Each release
-  needs `module.zip`, `xfc-manifest.json` and `SHA256SUMS`. The manifest asset of a release is
-  fetched only when the resolver looks at that release.
+  needs `module.zip` and `xfc-manifest.json` (a `SHA256SUMS` asset isn't read). The checksum of
+  `module.zip` is the API's asset `digest`, cross-checked with the manifest's
+  `assets["module.zip"].sha256`; without a digest, the manifest's record alone. The manifest
+  asset of a release is fetched only when the resolver looks at that release.
 - **HTTP cache:** `state/index-cache/<sha256 of URL>.{json,meta}`, conditional requests with
   `If-None-Match`. A `304` costs no rate limit. When the network is down, the cached copy is used
   and the result is marked stale ("offline: using the index from 3 h ago").
