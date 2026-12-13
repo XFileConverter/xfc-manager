@@ -90,8 +90,8 @@ wheels = [
 
 [[package]]
 name = "xfc-core"
-version = "0.5.0"
-source = { git = "https://github.com/XFileConverter/xfc-core?branch=main#6b4536ca9bf21a52e391c323c29dd2f108ce41c5" }
+version = "1.0.0"
+source = { git = "https://github.com/XFileConverter/xfc-core?branch=main#1ca627892b1e807dda9a2269dc8afbfb0cccdb22" }
 
 [[package]]
 name = "xfc-manager"

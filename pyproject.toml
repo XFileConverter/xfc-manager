@@ -36,7 +36,7 @@ kind = "manager"
 platforms = ["linux", "macos", "windows"]
 
 [tool.xfc.requires]
-"xfc.core" = ">=0.4,<1"
+"xfc.core" = ">=1.0,<2"
 
 # Persistent settings, stored in <root>/config/xfc.manager.toml. Custom registries and module
 # sources are in <root>/config/sources.toml (DESIGN.md, M5).
